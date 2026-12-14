@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SaToken\Tests;
 
 use PHPUnit\Framework\TestCase;
+use SaToken\Config\SaTokenConfig;
+use SaToken\Dao\SaTokenDaoMemory;
 use SaToken\OAuth2\Data\SaOAuth2Client;
 use SaToken\OAuth2\SaOAuth2Config;
 use SaToken\OAuth2\SaOAuth2Handle;
@@ -12,6 +14,7 @@ use SaToken\OAuth2\Strategy\AuthorizationCodeStrategy;
 use SaToken\OAuth2\Strategy\ClientCredentialsStrategy;
 use SaToken\OAuth2\Strategy\PasswordStrategy;
 use SaToken\OAuth2\Strategy\RefreshTokenStrategy;
+use SaToken\SaToken;
 
 class SaOAuth2StrategyTest extends TestCase
 {
@@ -19,7 +22,10 @@ class SaOAuth2StrategyTest extends TestCase
 
     protected function setUp(): void
     {
-        $config = new SaOAuth2Config();
+        SaToken::reset();
+        SaToken::setConfig(new SaTokenConfig());
+        SaToken::setDao(new SaTokenDaoMemory());
+        $config = new SaOAuth2Config(['grantTypes' => ['authorization_code', 'client_credentials']]);
         $this->handle = new SaOAuth2Handle($config);
 
         // 注册测试客户端
@@ -30,6 +36,11 @@ class SaOAuth2StrategyTest extends TestCase
             'grantTypes' => ['authorization_code', 'password', 'client_credentials', 'refresh_token'],
             'scopes' => ['read', 'write'],
         ]));
+    }
+
+    protected function tearDown(): void
+    {
+        SaToken::reset();
     }
 
     public function testAuthorizationCodeStrategy(): void
@@ -104,6 +115,25 @@ class SaOAuth2StrategyTest extends TestCase
                 }
             }
         }
+    }
+
+    public function testExecuteValidatesTheGrantBeforeIssuingTokens(): void
+    {
+        $strategy = new class ($this->handle) extends ClientCredentialsStrategy {
+            public bool $validated = false;
+
+            public function validateRequest(array $params): void
+            {
+                parent::validateRequest($params);
+                $this->validated = true;
+            }
+        };
+        $strategy->execute([
+            'client_id'     => 'test-client',
+            'client_secret' => 'oauth-strategy-test-secret-at-least-32-bytes',
+            'scope'         => 'read',
+        ]);
+        self::assertTrue($strategy->validated);
     }
 
     public function testStrategyIntegration(): void

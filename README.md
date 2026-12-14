@@ -420,6 +420,7 @@ $refreshToken = StpUtil::getRefreshTokenByAccessToken($accessToken);
 安全特性：
 - RefreshToken 一次性使用，用完即销毁
 - Rotation 模式下每次刷新生成新 RefreshToken，旧 Token 立即失效
+- 关闭轮换时沿用原 RefreshToken，有限的剩余有效期不会恢复为默认时长；TokenSession 首次写入时也受所属 AccessToken 当时的剩余有效期约束
 - 刷新时检查账号封禁状态
 - 登出自动清除关联的 RefreshToken
 

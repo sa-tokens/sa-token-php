@@ -7,6 +7,7 @@ namespace SaToken\Config;
 use SaToken\Exception\SaTokenException;
 use SaToken\Util\SaTokenCryptoType;
 use SaToken\Util\SaTokenTimeout;
+use SensitiveParameter;
 
 /**
  * Sa-Token 核心配置类
@@ -232,7 +233,7 @@ class SaTokenConfig
     /**
      * @param array<string, mixed> $config
      */
-    public function __construct(array $config = [])
+    public function __construct(#[SensitiveParameter] array $config = [])
     {
         $this->initFromArray($config);
     }
@@ -243,7 +244,7 @@ class SaTokenConfig
      * @param  array<string, mixed> $config
      * @return static
      */
-    public function initFromArray(array $config): static
+    public function initFromArray(#[SensitiveParameter] array $config): static
     {
         foreach ($config as $key => $value) {
             $method = 'set' . ucfirst($key);
@@ -710,7 +711,7 @@ class SaTokenConfig
     /**
      * @param array<string, mixed> $separateRedisConfig
      */
-    public function setSeparateRedisConfig(array $separateRedisConfig): static
+    public function setSeparateRedisConfig(#[SensitiveParameter] array $separateRedisConfig): static
     {
         $this->separateRedisConfig = $separateRedisConfig;
         return $this;
@@ -794,7 +795,7 @@ class SaTokenConfig
     /**
      * @param array<string, mixed> $storage
      */
-    public function setStorage(array $storage): static
+    public function setStorage(#[SensitiveParameter] array $storage): static
     {
         $this->storage = $storage;
         return $this;

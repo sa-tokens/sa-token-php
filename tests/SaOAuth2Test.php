@@ -1596,7 +1596,12 @@ class SaOAuth2Test extends TestCase
             return null;
         });
 
-        $accessToken = $this->handle->tokenByPassword('test-client', $this->clientSecret, 'mock-user', 'mock-password', 'read');
+        SaTokenContext::setRequest($this->requestFromIp('192.0.2.31'));
+        try {
+            $accessToken = $this->handle->tokenByPassword('test-client', $this->clientSecret, 'mock-user', 'mock-password', 'read');
+        } finally {
+            SaTokenContext::clear();
+        }
         $this->assertNotEmpty($accessToken->getAccessToken());
         $this->assertEquals(10001, $accessToken->getLoginId());
         $this->assertEquals('read', $accessToken->getScope());

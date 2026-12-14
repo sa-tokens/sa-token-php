@@ -7,6 +7,7 @@ namespace SaToken\Sso\Mode;
 use SaToken\Exception\SaTokenException;
 use SaToken\Sso\SaSsoHandle;
 use SaToken\Util\SaFoxUtil;
+use SensitiveParameter;
 
 class SsoModeNoSdk
 {
@@ -19,7 +20,7 @@ class SsoModeNoSdk
         return $this->handle->buildLoginUrl($redirect, $currentUrl);
     }
 
-    public function validateTicket(string $ticket, ?string $state = null): mixed
+    public function validateTicket(#[SensitiveParameter] string $ticket, #[SensitiveParameter] ?string $state = null): mixed
     {
         if (SaFoxUtil::isEmpty($ticket)) {
             throw new SaTokenException('ticket 不能为空');
@@ -44,7 +45,7 @@ class SsoModeNoSdk
     /**
      * @return array{loginId: mixed, redirect: ?string}
      */
-    public function doLoginByTicket(string $ticket, ?string $state = null): array
+    public function doLoginByTicket(#[SensitiveParameter] string $ticket, #[SensitiveParameter] ?string $state = null): array
     {
         $loginId = $this->validateTicket($ticket, $state);
         $redirect = $this->handle->restorePreLoginUrl();

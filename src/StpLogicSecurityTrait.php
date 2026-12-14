@@ -14,6 +14,7 @@ use SaToken\Security\SaAuditLog;
 use SaToken\Security\SaIpAnomalyDetector;
 use SaToken\Security\SaLoginDeviceManager;
 use SaToken\Security\SaSensitiveVerify;
+use SensitiveParameter;
 
 trait StpLogicSecurityTrait
 {
@@ -241,7 +242,7 @@ trait StpLogicSecurityTrait
         return SaSensitiveVerify::createSafeTokenAfterVerified($scene, $loginId, $this->loginType, $validSeconds, $tokenValue);
     }
 
-    public function checkSensitiveVerify(string $scene, string $token): void
+    public function checkSensitiveVerify(string $scene, #[SensitiveParameter] string $token): void
     {
         $loginId = $this->getLoginIdAsNotNull();
         $tokenValue = $this->getTokenValue();
@@ -263,7 +264,7 @@ trait StpLogicSecurityTrait
         SaSensitiveVerify::sendCode($scene, $loginId, $this->loginType);
     }
 
-    public function verifyOtpCode(string $scene, string $code): void
+    public function verifyOtpCode(string $scene, #[SensitiveParameter] string $code): void
     {
         $loginId = $this->getLoginIdAsNotNull();
         $tokenValue = $this->getTokenValue();

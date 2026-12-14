@@ -10,6 +10,7 @@ use CryptoSm\SM3\Sm3;
 use CryptoSm\SM4\Sm4;
 use CryptoSm\SM4\Sm4Options;
 use SaToken\Exception\SaTokenException;
+use SensitiveParameter;
 
 /**
  * 国密插件
@@ -48,7 +49,7 @@ class SaTokenSmCrypto
     /**
      * @param array<string, mixed> $config
      */
-    public function __construct(array $config = [])
+    public function __construct(#[SensitiveParameter] array $config = [])
     {
         $sm2PrivateKey = $config['sm2PrivateKey'] ?? '';
         $this->sm2PrivateKey = is_string($sm2PrivateKey) ? $sm2PrivateKey : '';
@@ -122,7 +123,7 @@ class SaTokenSmCrypto
      * @return string           十六进制编码的自包含认证密文
      * @throws SaTokenException
      */
-    public function sm4Encrypt(string $data, ?string $key = null): string
+    public function sm4Encrypt(#[SensitiveParameter] string $data, #[SensitiveParameter] ?string $key = null): string
     {
         $key = $key ?? $this->sm4Key;
         if ($key === '') {
@@ -139,7 +140,7 @@ class SaTokenSmCrypto
     /**
      * 插件 SM4 的 MAC 独立密钥（与加密密钥分离）
      */
-    protected function deriveSm4MacKey(string $key): string
+    protected function deriveSm4MacKey(#[SensitiveParameter] string $key): string
     {
         return hash('sha256', $key . ':sa-token-sm4-plugin-mac');
     }
@@ -153,7 +154,7 @@ class SaTokenSmCrypto
      * @return string           明文
      * @throws SaTokenException
      */
-    public function sm4Decrypt(string $data, ?string $key = null): string
+    public function sm4Decrypt(string $data, #[SensitiveParameter] ?string $key = null): string
     {
         $key = $key ?? $this->sm4Key;
         if ($key === '') {
@@ -191,7 +192,7 @@ class SaTokenSmCrypto
      *
      * @throws SaTokenException
      */
-    public function sm4DecryptLegacy(string $data, ?string $key = null): string
+    public function sm4DecryptLegacy(string $data, #[SensitiveParameter] ?string $key = null): string
     {
         $key = $key ?? $this->sm4Key;
         if ($key === '') {

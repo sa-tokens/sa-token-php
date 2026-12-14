@@ -65,8 +65,16 @@ class SaGlobalFilter
 
     public function applyCorsHeaders(): void
     {
-        if (isset($this->corsConfig['allowOrigin'])) {
-            $allowOrigin = $this->corsConfig['allowOrigin'];
+        // Validate before writing any response or queued CORS headers.
+        $allowOrigin = $this->corsConfig['allowOrigin'] ?? null;
+        $allowCredentials = isset($this->corsConfig['allowCredentials'])
+            ? $this->parseBooleanConfig($this->corsConfig['allowCredentials'], 'allowCredentials')
+            : null;
+        if ($allowCredentials && is_string($allowOrigin) && trim($allowOrigin) === '*') {
+            throw new SaTokenException('CORS 配置无效：allowCredentials=true 不允许与 allowOrigin=* 组合，请配置具体 Origin 列表');
+        }
+
+        if ($allowOrigin !== null) {
             SaTokenContext::setHeader('Access-Control-Allow-Origin', is_string($allowOrigin) ? $allowOrigin : '');
             // Origin 值参与缓存决策：缺少 Vary 时共享缓存可能把 A 站的许可头
             // 缓存命中给 B 站的请求（缓存投毒）
@@ -88,14 +96,7 @@ class SaGlobalFilter
             $maxAge = $this->corsConfig['maxAge'];
             SaTokenContext::setHeader('Access-Control-Max-Age', is_int($maxAge) ? (string) $maxAge : '');
         }
-        if (isset($this->corsConfig['allowCredentials'])) {
-            $allowCredentials = $this->parseBooleanConfig($this->corsConfig['allowCredentials'], 'allowCredentials');
-            // 通配 Origin 与 credentials 组合违反 CORS 规范且被浏览器拒绝，
-            // 静默下发只会让开发者误以为配置生效
-            $allowOrigin = $this->corsConfig['allowOrigin'] ?? '';
-            if ($allowCredentials && $allowOrigin === '*') {
-                throw new SaTokenException('CORS 配置无效：allowCredentials=true 不允许与 allowOrigin=* 组合，请配置具体 Origin 列表');
-            }
+        if ($allowCredentials !== null) {
             $value = $allowCredentials ? 'true' : 'false';
             SaTokenContext::setHeader('Access-Control-Allow-Credentials', $value);
         }

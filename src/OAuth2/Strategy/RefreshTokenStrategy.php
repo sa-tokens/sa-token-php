@@ -8,6 +8,7 @@ use SaToken\Exception\SaTokenException;
 use SaToken\OAuth2\Data\SaOAuth2AccessToken;
 use SaToken\OAuth2\Data\SaOAuth2AuthorizationCode;
 use SaToken\OAuth2\SaOAuth2Handle;
+use SensitiveParameter;
 
 /**
  * 刷新令牌策略
@@ -26,7 +27,7 @@ class RefreshTokenStrategy implements GrantTypeStrategyInterface
         return 'refresh_token';
     }
 
-    public function validateRequest(array $params): void
+    public function validateRequest(#[SensitiveParameter] array $params): void
     {
         foreach (['client_id', 'client_secret', 'refresh_token'] as $parameter) {
             if (!is_string($params[$parameter] ?? null)) {
@@ -46,8 +47,9 @@ class RefreshTokenStrategy implements GrantTypeStrategyInterface
         throw new SaTokenException('刷新令牌模式不支持授权码');
     }
 
-    public function execute(array $params): SaOAuth2AccessToken
+    public function execute(#[SensitiveParameter] array $params): SaOAuth2AccessToken
     {
+        $this->validateRequest($params);
         /** @var string $clientId */
         $clientId = $params['client_id'];
         /** @var string $clientSecret */

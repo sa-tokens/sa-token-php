@@ -13,6 +13,7 @@ use SaToken\Exception\SaTokenException;
 use SaToken\Listener\SaTokenEvent;
 use SaToken\Listener\SaTokenListenerInterface;
 use SaToken\Sign\SaSign;
+use SensitiveParameter;
 
 /**
  * Sa-Token 核心入口类
@@ -85,7 +86,7 @@ class SaToken
      /**
      * @param array<string, mixed>|SaTokenConfig|null $config
      */
-    public static function init(array|SaTokenConfig|null $config = null): void
+    public static function init(#[SensitiveParameter] array|SaTokenConfig|null $config = null): void
     {
         if ($config instanceof SaTokenConfig) {
             self::$config = $config;
@@ -129,7 +130,7 @@ class SaToken
      * @param  SaTokenConfig       $config
      * @return SaTokenDaoInterface
      */
-    protected static function buildDaoFromStorageConfig(SaTokenConfig $config): SaTokenDaoInterface
+    protected static function buildDaoFromStorageConfig(#[SensitiveParameter] SaTokenConfig $config): SaTokenDaoInterface
     {
         $storage = $config->getStorage();
         $type = $storage['type'] ?? 'memory';
@@ -232,7 +233,7 @@ class SaToken
      * @param  SaTokenConfig $config 配置实例
      * @return void
      */
-    public static function setConfig(SaTokenConfig $config): void
+    public static function setConfig(#[SensitiveParameter] SaTokenConfig $config): void
     {
         $previousStorage = self::$config?->getStorage() ?? ['type' => 'memory'];
         $storageChanged = $previousStorage !== $config->getStorage();

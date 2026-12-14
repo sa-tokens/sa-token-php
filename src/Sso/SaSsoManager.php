@@ -12,6 +12,7 @@ use SaToken\Sso\Mode\SsoModeSameDomain;
 use SaToken\StpUtil;
 use SaToken\Util\SaFoxUtil;
 use SaToken\Util\SaTokenContext;
+use SensitiveParameter;
 
 class SaSsoManager
 {
@@ -24,7 +25,7 @@ class SaSsoManager
     /**
      * @param SaSsoConfig|array<string, mixed>|null $config
      */
-    public function __construct(SaSsoConfig|array|null $config = null)
+    public function __construct(#[SensitiveParameter] SaSsoConfig|array|null $config = null)
     {
         if ($config instanceof SaSsoConfig) {
             $this->config = $config;
@@ -65,7 +66,7 @@ class SaSsoManager
         return $this->handle->buildLoginUrl($redirect);
     }
 
-    public function doLoginCallback(string $ticket, ?string $redirect = null, ?string $state = null): mixed
+    public function doLoginCallback(#[SensitiveParameter] string $ticket, ?string $redirect = null, #[SensitiveParameter] ?string $state = null): mixed
     {
         // The cross-Redis branch validates the ticket here instead of through
         // SaSsoHandle::doLoginCallback(), so establish fail-closed request
@@ -94,7 +95,7 @@ class SaSsoManager
     /**
      * @param array<string, mixed>|null $params
      */
-    public function doSloCallback(mixed $loginId, ?array $params = null): void
+    public function doSloCallback(mixed $loginId, #[SensitiveParameter] ?array $params = null): void
     {
         $this->handle->doSloCallback($loginId, $params);
     }

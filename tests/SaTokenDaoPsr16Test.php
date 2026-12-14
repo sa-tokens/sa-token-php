@@ -245,6 +245,41 @@ class SaTokenDaoPsr16Test extends TestCase
         self::assertLessThanOrEqual(60, $dao->getTimeout('expiring-session-index'));
     }
 
+    public function testCompareAndUpdateUsesOneSnapshotForValueAndExpiry(): void
+    {
+        $cache = new class () extends ArrayPsr16Cache {
+            public int $reads = 0;
+
+            public function get(string $key, mixed $default = null): mixed
+            {
+                ++$this->reads;
+                return parent::get($key, $default);
+            }
+        };
+        $dao = new SaTokenDaoPsr16($cache);
+        $dao->set('session', 'before', 120);
+        $cache->reads = 0;
+
+        self::assertTrue($dao->compareAndUpdate('session', 'before', 'after'));
+        self::assertSame(1, $cache->reads);
+        self::assertSame('after', $dao->get('session'));
+        self::assertGreaterThan(0, $dao->getTimeout('session'));
+        self::assertLessThanOrEqual(120, $dao->getTimeout('session'));
+        self::assertFalse($dao->compareAndUpdate('missing', 'before', 'after'));
+    }
+
+    public function testUnavailableTimeoutIsNotReportedAsPermanent(): void
+    {
+        $cache = new class () extends ArrayPsr16Cache {
+            public function get(string $key, mixed $default = null): mixed
+            {
+                throw new class () extends \InvalidArgumentException implements \Psr\SimpleCache\InvalidArgumentException {};
+            }
+        };
+        $this->expectException(\SaToken\Exception\SaTokenException::class);
+        (new SaTokenDaoPsr16($cache))->getTimeout('session');
+    }
+
     public function testCompareAndUpdatePreservesValueAndTtlOnMismatch(): void
     {
         $this->dao->set('session', 'old-record', 60);

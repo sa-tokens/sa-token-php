@@ -8,6 +8,7 @@ use SaToken\Exception\SaTokenException;
 use SaToken\Security\SaAntiBruteUtil;
 use SaToken\StpUtil;
 use SaToken\Util\SaTokenContext;
+use SensitiveParameter;
 
 class SaApiKey
 {
@@ -69,7 +70,7 @@ class SaApiKey
     }
 
     /** Complete all work after reserving a source concurrency slot. */
-    protected function authenticateReservedApiKey(string $apiKey, string $apiSecret): void
+    protected function authenticateReservedApiKey(#[SensitiveParameter] string $apiKey, #[SensitiveParameter] string $apiSecret): void
     {
         if (strlen($apiSecret) < self::MIN_SECRET_BYTES) {
             SaAntiBruteUtil::recordFailure($apiKey, 'api-key');
@@ -147,7 +148,7 @@ class SaApiKey
     /**
      * 查找该身份下本 API Key 设备类型的有效 Token（可复用会话）
      */
-    protected function findReusableToken(mixed $loginId, string $apiKey): ?string
+    protected function findReusableToken(mixed $loginId, #[SensitiveParameter] string $apiKey): ?string
     {
         $logic = StpUtil::getStpLogic();
         $deviceType = 'apikey:' . hash('sha256', $apiKey);
@@ -190,7 +191,7 @@ class SaApiKey
             || SaTokenContext::getHeader($this->secretHeaderName) !== null;
     }
 
-    public function registerKey(string $apiKey, string $apiSecret, mixed $loginId = null): void
+    public function registerKey(#[SensitiveParameter] string $apiKey, #[SensitiveParameter] string $apiSecret, mixed $loginId = null): void
     {
         if (trim($apiKey) === '' || trim($apiSecret) === '') {
             throw new SaTokenException('注册 API Key 必须提供非空 Key 和 Secret');
@@ -211,7 +212,7 @@ class SaApiKey
     /**
      * @param array<array-key, array{secret: string, loginId: mixed}> $registry
      */
-    public function setKeyRegistry(array $registry): static
+    public function setKeyRegistry(#[SensitiveParameter] array $registry): static
     {
         foreach ($registry as $apiKey => $entry) {
             if (trim((string) $apiKey) === '' || !is_array($entry)
@@ -230,7 +231,7 @@ class SaApiKey
         return $this;
     }
 
-    protected function validateFromRegistry(string $apiKey, string $apiSecret): mixed
+    protected function validateFromRegistry(#[SensitiveParameter] string $apiKey, #[SensitiveParameter] string $apiSecret): mixed
     {
         if (!isset($this->keyRegistry[$apiKey])) {
             return null;

@@ -8,6 +8,7 @@ use SaToken\Exception\SaTokenException;
 use SaToken\OAuth2\Data\SaOAuth2AccessToken;
 use SaToken\OAuth2\Data\SaOAuth2AuthorizationCode;
 use SaToken\OAuth2\SaOAuth2Handle;
+use SensitiveParameter;
 
 /**
  * 授权码模式策略
@@ -26,7 +27,7 @@ class AuthorizationCodeStrategy implements GrantTypeStrategyInterface
         return 'authorization_code';
     }
 
-    public function validateRequest(array $params): void
+    public function validateRequest(#[SensitiveParameter] array $params): void
     {
         if (!is_string($params['code'] ?? null) || $params['code'] === '') {
             throw new SaTokenException('缺少必需的参数: code');
@@ -62,8 +63,9 @@ class AuthorizationCodeStrategy implements GrantTypeStrategyInterface
         );
     }
 
-    public function execute(array $params): SaOAuth2AccessToken
+    public function execute(#[SensitiveParameter] array $params): SaOAuth2AccessToken
     {
+        $this->validateRequest($params);
         $code = is_string($params['code'] ?? null) ? $params['code'] : '';
         $clientId = is_string($params['client_id'] ?? null) ? $params['client_id'] : '';
         $clientSecret = is_string($params['client_secret'] ?? null) ? $params['client_secret'] : '';

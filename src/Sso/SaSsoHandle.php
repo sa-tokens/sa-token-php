@@ -9,6 +9,7 @@ use SaToken\SaToken;
 use SaToken\StpUtil;
 use SaToken\Util\SaFoxUtil;
 use SaToken\Util\SaTokenContext;
+use SensitiveParameter;
 
 /**
  * SSO 请求处理器
@@ -45,7 +46,7 @@ class SaSsoHandle
     /**
      * @param SaSsoConfig $config SSO 配置
      */
-    public function __construct(SaSsoConfig $config)
+    public function __construct(#[SensitiveParameter] SaSsoConfig $config)
     {
         $this->config = $config;
         $this->template = new SaSsoTemplate();
@@ -165,7 +166,7 @@ class SaSsoHandle
      * 以全局 Secure/HttpOnly 配置写入 SSO 短期辅助 Cookie。
      * SameSite 固定为 Lax，确保跨站顶级导航返回时浏览器会携带 state 和预登录 URL。
      */
-    protected function setSecureCookie(string $name, string $value, int $timeout): void
+    protected function setSecureCookie(string $name, #[SensitiveParameter] string $value, int $timeout): void
     {
         $globalConfig = \SaToken\SaToken::getConfig();
         SaTokenContext::setCookie(
@@ -190,7 +191,7 @@ class SaSsoHandle
         return '__Host-' . $this->config->getParamName() . '_state';
     }
 
-    protected function setStateCookie(string $value, int $timeout): void
+    protected function setStateCookie(#[SensitiveParameter] string $value, int $timeout): void
     {
         SaTokenContext::setCookie(
             $this->getStateCookieName(),
@@ -213,7 +214,7 @@ class SaSsoHandle
      * @return mixed            登录 ID
      * @throws SaTokenException
      */
-    public function doLoginCallback(string $ticket, ?string $redirect = null, ?string $state = null): mixed
+    public function doLoginCallback(#[SensitiveParameter] string $ticket, ?string $redirect = null, #[SensitiveParameter] ?string $state = null): mixed
     {
         // A failed SSO callback must not leave a previously authenticated
         // bearer or request-local identity usable if the application catches
@@ -249,7 +250,7 @@ class SaSsoHandle
      *
      * @throws SaTokenException
      */
-    public function validateCallbackRequest(?string $redirect, ?string $state): void
+    public function validateCallbackRequest(?string $redirect, #[SensitiveParameter] ?string $state): void
     {
         if ($redirect !== null && $redirect !== '' && !$this->validateDomain($redirect)) {
             throw new SaTokenException('SSO 回调域名不在允许列表中');
@@ -282,7 +283,7 @@ class SaSsoHandle
      * @param  string      $ticket SSO ticket
      * @return string|null 登录 ID，校验失败返回 null
      */
-    protected function checkTicket(string $ticket): ?string
+    protected function checkTicket(#[SensitiveParameter] string $ticket): ?string
     {
         $checkUrl = $this->config->getCheckTicketUrl();
         if ($checkUrl === '') {
@@ -345,7 +346,7 @@ class SaSsoHandle
      *
      * @return array<string, string>
      */
-    public function buildCheckTicketResponse(string $ticket, mixed $loginId, string $requestNonce): array
+    public function buildCheckTicketResponse(#[SensitiveParameter] string $ticket, mixed $loginId, string $requestNonce): array
     {
         $this->validateTicketLength($ticket);
         if ($requestNonce === '') {
@@ -396,14 +397,14 @@ class SaSsoHandle
         }
     }
 
-    protected function validateTicketLength(string $ticket): void
+    protected function validateTicketLength(#[SensitiveParameter] string $ticket): void
     {
         if (strlen($ticket) > self::MAX_TICKET_BYTES) {
             throw new SaTokenException('SSO ticket 长度不能超过 ' . self::MAX_TICKET_BYTES . ' 字节');
         }
     }
 
-    public function checkTicketCrossRedis(string $ticket): ?string
+    public function checkTicketCrossRedis(#[SensitiveParameter] string $ticket): ?string
     {
         $this->validateTicketLength($ticket);
         $clientSecret = $this->config->getClientSecret();
@@ -487,7 +488,7 @@ class SaSsoHandle
      * @return void
      * @throws SaTokenException
      */
-    public function doSloCallback(mixed $loginId, ?array $params = null): void
+    public function doSloCallback(mixed $loginId, #[SensitiveParameter] ?array $params = null): void
     {
         $clientSecret = $this->config->getClientSecret();
         if ($clientSecret === '') {

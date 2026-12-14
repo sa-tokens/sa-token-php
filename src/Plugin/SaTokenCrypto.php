@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SaToken\Plugin;
 
 use SaToken\Exception\SaTokenException;
+use SensitiveParameter;
 
 /**
  * 国际加密插件
@@ -44,7 +45,7 @@ class SaTokenCrypto
     /**
      * @param array<string, mixed> $config
      */
-    public function __construct(array $config = [])
+    public function __construct(#[SensitiveParameter] array $config = [])
     {
         if (!extension_loaded('openssl')) {
             throw new SaTokenException('国际加密插件需要 OpenSSL 扩展');
@@ -74,7 +75,7 @@ class SaTokenCrypto
      * @return string           Base64 编码的密文
      * @throws SaTokenException
      */
-    public function aesEncrypt(string $data, ?string $key = null): string
+    public function aesEncrypt(#[SensitiveParameter] string $data, #[SensitiveParameter] ?string $key = null): string
     {
         $key = $key ?? $this->aesKey;
         if ($key === '') {
@@ -113,7 +114,7 @@ class SaTokenCrypto
      * @return string           明文
      * @throws SaTokenException
      */
-    public function aesDecrypt(string $data, ?string $key = null): string
+    public function aesDecrypt(string $data, #[SensitiveParameter] ?string $key = null): string
     {
         $key = $key ?? $this->aesKey;
         if ($key === '') {
@@ -165,7 +166,7 @@ class SaTokenCrypto
      *
      * @throws SaTokenException
      */
-    public function aesDecryptLegacy(string $data, ?string $key = null): string
+    public function aesDecryptLegacy(string $data, #[SensitiveParameter] ?string $key = null): string
     {
         $key = $key ?? $this->aesKey;
         if ($key === '') {
@@ -207,7 +208,7 @@ class SaTokenCrypto
      * @return string           Base64 编码的签名
      * @throws SaTokenException
      */
-    public function rsaSign(string $data, ?string $privateKey = null): string
+    public function rsaSign(string $data, #[SensitiveParameter] ?string $privateKey = null): string
     {
         $privateKey = $privateKey ?? $this->rsaPrivateKey;
         if ($privateKey === '') {
@@ -270,7 +271,7 @@ class SaTokenCrypto
      * @return string           十六进制签名
      * @throws SaTokenException
      */
-    public function hmacSign(string $data, ?string $key = null): string
+    public function hmacSign(string $data, #[SensitiveParameter] ?string $key = null): string
     {
         $key = $key ?? $this->hmacKey;
         if ($key === '') {
@@ -289,7 +290,7 @@ class SaTokenCrypto
      * @param  string|null $key  密钥，null 使用配置密钥
      * @return bool
      */
-    public function hmacVerify(string $data, string $sign, ?string $key = null): bool
+    public function hmacVerify(string $data, string $sign, #[SensitiveParameter] ?string $key = null): bool
     {
         $expected = $this->hmacSign($data, $key);
         return hash_equals($expected, $sign);
@@ -310,26 +311,26 @@ class SaTokenCrypto
         return hash('sha256', $data);
     }
 
-    public static function hmacSha256(string $data, string $key): string
+    public static function hmacSha256(string $data, #[SensitiveParameter] string $key): string
     {
         self::validateHmacKey($key);
         return hash_hmac('sha256', $data, $key);
     }
 
-    public static function hmacSha1(string $data, string $key): string
+    public static function hmacSha1(string $data, #[SensitiveParameter] string $key): string
     {
         self::validateHmacKey($key);
         return hash_hmac('sha1', $data, $key);
     }
 
-    private static function validateHmacKey(string $key): void
+    private static function validateHmacKey(#[SensitiveParameter] string $key): void
     {
         if (strlen($key) < self::MIN_HMAC_KEY_BYTES) {
             throw new SaTokenException('HMAC 密钥长度不足，至少需要 ' . self::MIN_HMAC_KEY_BYTES . ' 字节');
         }
     }
 
-    public static function bcryptVerify(string $data, string $hash): bool
+    public static function bcryptVerify(#[SensitiveParameter] string $data, #[SensitiveParameter] string $hash): bool
     {
         // bcrypt only incorporates the first 72 bytes. Accepting longer input
         // would make distinct passwords verify as the same credential.
@@ -340,7 +341,7 @@ class SaTokenCrypto
         return password_verify($data, $hash);
     }
 
-    public static function bcryptHash(string $data, int $cost = 10): string
+    public static function bcryptHash(#[SensitiveParameter] string $data, int $cost = 10): string
     {
         if (strlen($data) > 72) {
             throw new SaTokenException('bcrypt 密码不能超过 72 字节');
@@ -358,7 +359,7 @@ class SaTokenCrypto
      * @param  string $key 原始密钥
      * @return string 32 字节密钥
      */
-    protected function padAesKey(string $key): string
+    protected function padAesKey(#[SensitiveParameter] string $key): string
     {
         $len = strlen($key);
         if ($len >= 32) {
@@ -379,7 +380,7 @@ class SaTokenCrypto
      * @param  string                      $privateKey PEM 格式私钥或文件路径
      * @return \OpenSSLAsymmetricKey|false
      */
-    protected function loadRsaPrivateKey(string $privateKey): \OpenSSLAsymmetricKey|false
+    protected function loadRsaPrivateKey(#[SensitiveParameter] string $privateKey): \OpenSSLAsymmetricKey|false
     {
         if (file_exists($privateKey)) {
             $content = file_get_contents($privateKey);

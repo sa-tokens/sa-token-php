@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SaToken\OAuth2\Data;
 
+use SensitiveParameter;
+
 class SaOAuth2IdToken
 {
     protected string $idToken = '';
@@ -18,7 +20,7 @@ class SaOAuth2IdToken
     /**
      * @param array<string, mixed> $data
      */
-    public function __construct(array $data = [])
+    public function __construct(#[SensitiveParameter] array $data = [])
     {
         foreach ($data as $key => $value) {
             $method = 'set' . ucfirst($key);
@@ -49,7 +51,7 @@ class SaOAuth2IdToken
         return $this->idToken;
     }
 
-    public function setIdToken(string $idToken): static
+    public function setIdToken(#[SensitiveParameter] string $idToken): static
     {
         $this->idToken = $idToken;
         return $this;
