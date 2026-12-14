@@ -29,7 +29,7 @@
 - **API Key** — 第三方接入秘钥授权
 - **全局过滤器** — CORS、安全响应头、前后置过滤器
 - **持久层** — 内存 / 文件 / Redis / PSR-16 任意适配，配置驱动自动装配，独立 Redis 分离
-- **密码加密** — MD5 / SHA1 / SHA256 / HMAC / bcrypt
+- **摘要与密码哈希** — SHA / HMAC 摘要、bcrypt 与国密 PBKDF2-HMAC-SM3 密码哈希
 - **多账号体系** — 不同 type 的 StpLogic 实例独立鉴权
 - **协程安全** — SaRouter 支持协程上下文隔离（Swoole / Hyperf）
 - **框架无关** — 纯 PHP 实现，PSR-7 / PSR-16 适配，适用于任意框架
@@ -1045,6 +1045,21 @@ AES / RSA / HMAC 等国际算法参见 `SaTokenCrypto`；SM2 / SM3 / SM4 国密�
 旧版未认证 CBC 密文如需迁移，可在受控离线流程中使用对应类的 `aesDecryptLegacy()` 或 `sm4DecryptLegacy()` 读取，再用对应的加密方法重加密。迁移方法不能用于请求输入或在线解密路径。
 
 Token 存储加密器 `SaTokenEncryptor` 与 `SaTokenSmCrypto` 的密文格式不同：存储加密器使用 SM4-CBC + HMAC-SM3，并默认拒绝旧版无密钥 SM3 摘要；仅受控离线迁移可显式调用 `decryptLegacy()`，然后立即用 `encrypt()` 重加密。
+
+### 国密密码保存（PBKDF2-HMAC-SM3）
+
+需要国密算法时，可显式使用 `SaToken\Security\SaPassword`。它采用 [PBKDF2](https://www.rfc-editor.org/rfc/rfc8018.html#section-5.2) 与 HMAC-SM3，每次生成新的 16 字节随机盐，存储串包含格式版本、迭代次数、盐和派生值。密码不可解密，也不要再对输入做 MD5 预处理。
+
+```php
+use SaToken\Security\SaPassword;
+
+$hash = SaPassword::hash($password);         // 建号或改密时生成并入库
+$valid = SaPassword::verify($input, $hash);   // 从数据库读取哈希后校验
+```
+
+默认 600,000 次迭代，允许 600,000–1,000,000 次。提高工作因子前请在部署环境压测；`needsRehash()` 可在验证成功后判断是否升级，不建议把已有哈希降到较少的迭代次数。密码按原始字节处理，接受 1–4096 字节、不接受 NUL；具体口令策略和登录限流由宿主负责。
+
+依赖 PHP 的 OpenSSL 扩展及可用的 SM3 PBKDF2 实现，不可用时显式报错，不回退到快速哈希或可逆加密。此接口不会修改 bcrypt、登录流程或已存哈希；旧格式应先由原机制成功验证，再按需要换存新格式。
 
 ## 防暴力破解
 
