@@ -2,6 +2,18 @@
 
 本日志由发布流程根据版本间的 Conventional Commits 自动生成。
 
+## [v0.3.3] - 2026-12-14
+
+### 新增
+- (feat/security) ✨ 新增 TOTP 动态口令支持
+- (feat/security) ✨ 新增国密 PBKDF2-HMAC-SM3 密码哈希
+
+### 修复
+- (fix) 🐛 修复 PSR-16 键分组与会话索引清理
+
+### 安全修复
+- (security) 🔒 脱敏敏感认证参数并修复令牌有效期边界
+
 ## [v0.3.2] - 2026-11-11
 
 _无显著变更_
@@ -143,3 +155,4 @@ _无显著变更_
 [v0.3.0]: https://github.com/sa-tokens/sa-token-php/compare/v0.2.2...v0.3.0
 [v0.3.1]: https://github.com/sa-tokens/sa-token-php/compare/v0.3.0...v0.3.1
 [v0.3.2]: https://github.com/sa-tokens/sa-token-php/compare/v0.3.1...v0.3.2
+[v0.3.3]: https://github.com/sa-tokens/sa-token-php/compare/v0.3.2...v0.3.3
