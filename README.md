@@ -36,7 +36,7 @@
 - **防暴力破解** — 登录失败计数、账号自动锁定、手动解锁
 - **IP 异常检测** — 登录 IP 历史记录、异地登录告警
 - **设备管理** — 登录设备注册/踢出、UA 自动解析
-- **敏感操作验证** — OTP 验证码、安全令牌、场景化验证
+- **敏感操作验证** — OTP 验证码、TOTP（含 HMAC-SM3）、安全令牌与场景化验证
 - **审计日志** — 登录/登出/踢人/封禁/身份切换全链路记录
 - **RPC 上下文** — 微服务间 Token 透传与验证、拦截器模式
 - **健康检查工具** — DAO 连接、配置项、Token 状态一键检查
@@ -1171,6 +1171,20 @@ StpUtil::checkSensitiveVerify('payment', $token);
 `sendOtpCode()` 要求当前请求已登录，并按当前登录账号投递验证码，不会把验证码返回给调用方。底层静态方法 `SaSensitiveVerify::sendCode()` 可由服务端指定任意 `loginId`，本身不验证调用者身份或目标归属；只应从可信服务端流程调用，不要暴露为允许匿名用户任意指定手机号/邮箱的接口。对外发送端点还应校验目标归属并设置来源级限流。`generateOtpCode()` 同样仅供可信服务端自定义投递流程使用；验证码属于秘密凭据，不要将其放入 HTTP/RPC 响应返回给用户。
 
 一次性安全令牌必须在 OTP 成功验证后通过 `createSafeTokenAfterVerified()`（或 `StpUtil::openSensitiveVerify()`）签发。旧的 `SaSensitiveVerify::createSafeToken()` 入口现 fail-closed，因为直接调用会绕过 OTP 验证；请迁移到受验证状态保护的签发流程。
+
+## TOTP 动态口令
+
+`SaToken\Security\SaTotp` 提供 [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238#section-4) 的 SHA-1、SHA-256、SHA-512 TOTP，以及可选的国密 HMAC-SM3 扩展。使用 30 秒周期，支持 6 位（默认）或 8 位口令。SM3 不属于 RFC 6238 的算法选项；验证码客户端也必须明确支持 HMAC-SM3，不能假定普通认证器支持。
+
+```php
+use SaToken\Security\SaTotp;
+
+// $secretBytes 是已注册因子的原始密钥字节（至少 16 字节），不是 Base32 文本。
+// $lastStep 来自服务端，未验证过的因子可用 -1。
+$step = SaTotp::verify($secretBytes, 'SM3', $submittedCode, lastStep: $lastStep);
+```
+
+`verify()` 返回匹配的时间步（可能为 `0`）或 `null`。默认只验证当前时间步；确需兼容时钟偏差时可传 `window: 1` 校验相邻时间步。宿主必须在授予权限前原子更新该因子的最后成功时间步，仅允许从较小值推进，并负责限流、密钥加密与绑定流程。TOTP 不会自动启用 MFA，也不替代已有的投递式 OTP。
 
 ## 审计日志
 
