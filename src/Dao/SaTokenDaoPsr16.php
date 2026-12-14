@@ -18,12 +18,49 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
 {
     protected const RECORD_PREFIX = "\0sa-token-psr16:v1\n";
 
+    // Physical names are a storage contract. Match specific prefixes first;
+    // never copy arbitrary key components (tokens, accounts, IPs) into labels.
+    private const KEY_GROUPS = [
+        'satoken:login:token:' => 'login.token',
+        'satoken:login:lastActive:' => 'login.activity',
+        'satoken:login:v2:loginId:' => 'login.account',
+        'satoken:login:loginId:' => 'login.account',
+        'satoken:refresh:used:' => 'refresh.used',
+        'satoken:refresh:' => 'refresh.token',
+        'satoken:refreshMap:' => 'refresh.index',
+        'satoken:refreshAccount:' => 'refresh.index',
+        'satoken:session:lock:' => 'lock',
+        'satoken:lock:' => 'lock',
+        'satoken:session:' => 'session.account',
+        'satoken:tokenSession:' => 'session.token',
+        'satoken:tokenSessionLineage:' => 'session.lineage',
+        'satoken:blacklist:' => 'security.blacklist',
+        'satoken:security:brute:' => 'security.brute',
+        'satoken:security:device:' => 'security.device',
+        'satoken:security:ip:' => 'security.ip',
+        'satoken:jwt:' => 'security.jwt',
+        'satoken:disable:' => 'security.disable',
+        'satoken:fingerprint:' => 'security.fingerprint',
+        'satoken:safe:' => 'security.safe',
+        'satoken:sensitive:' => 'security.sensitive',
+        'satoken:switch:' => 'security.switch',
+        'satoken:sign:' => 'security.sign',
+        'satoken:auth:' => 'security.auth',
+        'satoken:audit:' => 'audit',
+        'satoken:sso:' => 'sso',
+        'oauth2:' => 'oauth2',
+    ];
+
     protected CacheInterface $cache;
 
     protected SaTokenDaoFile $atomicLockDao;
 
-    public function __construct(CacheInterface $cache, ?string $lockDirectory = null)
-    {
+    /** Grouped names require a fresh, isolated namespace shared by all workers. */
+    public function __construct(
+        CacheInterface $cache,
+        ?string $lockDirectory = null,
+        private readonly bool $groupedKeys = false,
+    ) {
         $this->cache = $cache;
         $uid = function_exists('posix_geteuid') ? (string) posix_geteuid() : (string) getmyuid();
         $defaultLockDirectory = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
@@ -95,38 +132,7 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
         } catch (InvalidArgumentException) {
             return $this->isCacheRecordPresent($cacheKey, $encoded);
         }
-        if (!$written) {
-            return $this->isCacheRecordPresent($cacheKey, $encoded);
-        }
-
-        $ttlMetadata = $expiresAt !== null ? (string) $expiresAt : 'permanent';
-        try {
-            if (!$this->cache->set($this->normalizeTtlKey($key), $ttlMetadata, $backendTimeout)) {
-                return $this->rollbackOrConfirmCacheRecord($cacheKey, $encoded);
-            }
-            return true;
-        } catch (InvalidArgumentException) {
-            return $this->rollbackOrConfirmCacheRecord($cacheKey, $encoded);
-        }
-    }
-
-    /**
-     * A new-format value carries its own absolute expiry; the TTL sidecar is
-     * only a compatibility index. If sidecar persistence fails, do not report
-     * failure while leaving the just-written credential readable. Remove it
-     * when possible, otherwise confirm that the self-contained record remains
-     * intact and report the write as successful.
-     */
-    protected function rollbackOrConfirmCacheRecord(string $cacheKey, string $encoded): bool
-    {
-        try {
-            $this->cache->delete($cacheKey);
-        } catch (InvalidArgumentException) {
-            // Confirm below; a failed delete must not be reported as a failed
-            // write if the credential remains active in the cache.
-        }
-
-        return $this->isCacheRecordPresent($cacheKey, $encoded);
+        return $written || $this->isCacheRecordPresent($cacheKey, $encoded);
     }
 
     protected function isCacheRecordPresent(string $cacheKey, string $encoded): bool
@@ -163,36 +169,14 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
                     return true;
                 }
                 $expiresAt = $record['expiresAt'];
-                if ($expiresAt === null) {
-                    return $this->writeCache($key, $value, null);
-                }
-                $remaining = $expiresAt - time();
-                if ($remaining <= 0) {
-                    $this->deleteCache($key);
-                    return true;
-                }
-                // Keep the absolute expiry embedded in the value. TTL metadata
-                // is a compatibility index and may be evicted independently.
-                return $this->writeCacheRecord($key, $value, $expiresAt, $remaining + 1);
+            } else {
+                // Upgrade a legacy value in place only when its lifetime is known.
+                $expiresAt = $this->getSharedExpiresAt($key);
             }
 
-            $metadata = $this->cache->get($this->normalizeTtlKey($key));
-            if ($metadata === null) {
-                // A legacy value without its sidecar has unknown lifetime. Do
-                // not turn an evicted TTL record into a permanent credential.
-                $this->deleteCache($key);
-                return true;
-            }
-            if ($metadata === 'permanent') {
-                // Explicit permanent metadata retains legacy permanent semantics.
+            if ($expiresAt === null) {
                 return $this->writeCache($key, $value, null);
             }
-            if (!is_string($metadata) || !ctype_digit($metadata)) {
-                $this->deleteCache($key);
-                return true;
-            }
-
-            $expiresAt = (int) $metadata;
             $remaining = $expiresAt - time();
             if ($remaining <= 0) {
                 $this->deleteCache($key);
@@ -200,7 +184,7 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
             }
 
             // Round up the backend TTL so its physical expiry cannot precede
-            // the exact shared expiry recorded in metadata.
+            // the exact expiry embedded in the value.
             return $this->writeCacheRecord($key, $value, $expiresAt, $remaining + 1);
         } catch (InvalidArgumentException) {
             return false;
@@ -223,7 +207,9 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
     {
         try {
             $deleted = $this->cache->delete($this->normalizeKey($key));
-            $this->cache->delete($this->normalizeTtlKey($key));
+            if (!$this->groupedKeys) {
+                $this->cache->delete($this->normalizeTtlKey($key));
+            }
             return $deleted;
         } catch (InvalidArgumentException) {
             return false;
@@ -251,7 +237,6 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
 
             $expiresAt = $this->getSharedExpiresAt($key);
             if ($expiresAt === null) {
-                // Missing metadata is treated as legacy/permanent for compatibility.
                 return -1;
             }
             $remaining = $expiresAt - time();
@@ -315,6 +300,10 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
 
     protected function getSharedExpiresAt(string $key): ?int
     {
+        if ($this->groupedKeys) {
+            // Only self-contained records are valid in this namespace.
+            return 0;
+        }
         $value = $this->cache->get($this->normalizeTtlKey($key));
         if ($value === null) {
             // A missing sidecar cannot distinguish a legacy permanent value
@@ -388,7 +377,20 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
     /** PSR-16 reserves punctuation used in Sa-Token's internal namespaces. */
     protected function normalizeKey(string $key): string
     {
-        return 'sat_' . substr(hash('sha256', $key), 0, 60);
+        $digest = hash('sha256', $key);
+        if (!$this->groupedKeys) {
+            return 'sat_' . substr($digest, 0, 60);
+        }
+
+        $group = 'other';
+        foreach (self::KEY_GROUPS as $prefix => $label) {
+            if (str_starts_with($key, $prefix)) {
+                $group = $label;
+                break;
+            }
+        }
+        $prefix = 'sa_token.' . $group . '.';
+        return $prefix . substr($digest, 0, 64 - strlen($prefix));
     }
 
     /** TTL metadata uses a disjoint physical namespace from user values. */

@@ -448,15 +448,28 @@ class TokenManager
         // can make older valid tokens fail the loginType ownership check early.
         /** @var int|null $listTimeout */
         $listTimeout = 1;
-        foreach ($existingTokens as $item) {
+        $dao = $this->getDao();
+        $pruned = false;
+        foreach ($existingTokens as $i => $item) {
             $itemTokenValue = is_string($item['tokenValue'] ?? null) ? $item['tokenValue'] : '';
             if ($itemTokenValue === '') {
                 continue;
             }
-            $tokenTimeout = $this->getDao()->getTimeout(self::TOKEN_PREFIX . $itemTokenValue);
-            if ($tokenTimeout === -1) {
+            $tokenKey = self::TOKEN_PREFIX . $itemTokenValue;
+            $tokenTimeout = $dao->getTimeout($tokenKey);
+            // Only compact an existing V2 list on issuance. A refresh mapping can
+            // outlive its access record and must remain discoverable for revocation.
+            if ($tokenTimeout === -2 && $itemTokenValue !== $tokenValue && $expectedList !== null
+                && !$dao->exists(self::buildRefreshTokenMapKey($loginIdStr, $loginType, $itemTokenValue))
+                && !$dao->exists(self::buildLegacyRefreshTokenMapKey($loginIdStr, $loginType, $itemTokenValue))
+                && !$dao->exists($tokenKey)) {
+                unset($existingTokens[$i]);
+                $pruned = true;
+                continue;
+            }
+            if ($tokenTimeout === -1 || $listTimeout === null) {
                 $listTimeout = null;
-                break;
+                continue;
             }
             if ($tokenTimeout > $listTimeout) {
                 $listTimeout = $tokenTimeout;
@@ -466,7 +479,7 @@ class TokenManager
                 $refreshTimeout = $this->getRefreshTokenTimeout($refreshToken);
                 if ($refreshTimeout === -1) {
                     $listTimeout = null;
-                    break;
+                    continue;
                 }
                 if ($refreshTimeout > $listTimeout) {
                     $listTimeout = $refreshTimeout;
@@ -474,12 +487,14 @@ class TokenManager
             }
         }
 
-        $dao = $this->getDao();
+        if ($pruned && !$this->renewLock('login:' . $loginType . ':' . hash('sha256', $loginIdStr), 30)) {
+            throw new SaTokenException('账号会话锁租约已失效，请重试');
+        }
         if (!$dao instanceof \SaToken\Dao\SaTokenDaoCompareAndSetInterface
             || !$dao->compareAndSet(
                 $loginIdKey,
                 $expectedList,
-                $this->encryptBoundValue($loginIdKey, SaFoxUtil::toJson($existingTokens)),
+                $this->encryptBoundValue($loginIdKey, SaFoxUtil::toJson(array_values($existingTokens))),
                 $listTimeout
             )) {
             throw new SaTokenException('账号会话列表已并发变更或 DAO 不支持原子条件写入，请重试');
@@ -1768,7 +1783,7 @@ class TokenManager
 
         $loginIdStr = (string) $loginId;
         $loginLockKey = 'login:' . $loginType . ':' . hash('sha256', $loginIdStr);
-        $credentialLockKey = 'refresh-credential:' . hash('sha256', $refreshToken);
+        $credentialLockKey = self::refreshCredentialLockKey($refreshToken);
         if (!$this->acquireLock($loginLockKey, 30)) {
             throw new SaTokenException('同账号会话正在处理中，请稍后重试');
         }
@@ -1922,7 +1937,7 @@ class TokenManager
         // Issuance and consumption must serialize on the same lock. Otherwise
         // a stale issuer can pass the replay-marker check while a consumer is
         // about to mark and delete this credential, then re-register its bearer.
-        $consumptionLockKey = 'refresh-credential:' . hash('sha256', $refreshToken);
+        $consumptionLockKey = self::refreshCredentialLockKey($refreshToken);
         if (!$this->acquireLock($consumptionLockKey, 30)) {
             throw new SaTokenException('RefreshToken 正在处理中，请稍后重试');
         }
@@ -2092,7 +2107,7 @@ class TokenManager
     public function deleteRefreshToken(string $refreshToken): void
     {
         $this->validateTokenValueLength($refreshToken);
-        $credentialLockKey = 'refresh-credential:' . hash('sha256', $refreshToken);
+        $credentialLockKey = self::refreshCredentialLockKey($refreshToken);
         if (!$this->acquireLock($credentialLockKey, 30)) {
             throw new SaTokenException('RefreshToken 正在签发或消费，请稍后重试');
         }
@@ -2109,7 +2124,7 @@ class TokenManager
         if (!$this->isTokenValueWithinLimit($refreshToken)) {
             return;
         }
-        $credentialLockKey = 'refresh-credential:' . hash('sha256', $refreshToken);
+        $credentialLockKey = self::refreshCredentialLockKey($refreshToken);
         if (!$this->acquireLock($credentialLockKey, 30)) {
             throw new SaTokenException('RefreshToken 正在签发或消费，请稍后重试');
         }
@@ -2160,7 +2175,7 @@ class TokenManager
         // A lease may expire during the conditional delete. Leave stale
         // indexes behind rather than letting an old owner clean metadata
         // belonging to a newly issued credential with the same value.
-        if (!$this->renewLock('refresh-credential:' . hash('sha256', $refreshToken), 30) || $data === null) {
+        if (!$this->renewLock(self::refreshCredentialLockKey($refreshToken), 30) || $data === null) {
             return;
         }
 
@@ -2187,6 +2202,11 @@ class TokenManager
             . self::encodeKeyComponent($loginIdStr) . ':' . self::encodeKeyComponent($accessToken);
     }
 
+    private static function refreshCredentialLockKey(string $refreshToken): string
+    {
+        return 'refresh-credential:' . hash('sha256', $refreshToken);
+    }
+
     protected static function buildRefreshTokenAccountKey(string $loginId, string $loginType): string
     {
         return self::REFRESH_TOKEN_ACCOUNT_PREFIX . self::encodeKeyComponent($loginType) . ':'
@@ -2204,15 +2224,26 @@ class TokenManager
         for ($attempt = 0; $attempt < 8; $attempt++) {
             $currentRaw = $dao->get($key);
             $tokens = [];
+            $pruned = false;
             if ($currentRaw !== null) {
                 $decoded = SaFoxUtil::fromJson($this->decryptValue($currentRaw));
                 if (!is_array($decoded)) {
                     throw new SaTokenException('RefreshToken 账号索引格式无效');
                 }
                 foreach ($decoded as $value) {
-                    if (is_string($value) && $value !== '') {
-                        $tokens[] = $value;
+                    if (!is_string($value) || $value === '') {
+                        continue;
                     }
+                    // The account index is written before its credential. Keep
+                    // pending registrations, even when the primary is not visible yet.
+                    $credentialKey = self::REFRESH_TOKEN_PREFIX . $value;
+                    if ($value !== $refreshToken && !$dao->exists($credentialKey)
+                        && !$dao->exists(self::LOCK_PREFIX . self::refreshCredentialLockKey($value))
+                        && $dao->getTimeout($credentialKey) === -2) {
+                        $pruned = true;
+                        continue;
+                    }
+                    $tokens[] = $value;
                 }
             }
             $tokens = array_values(array_unique($tokens));
@@ -2225,6 +2256,9 @@ class TokenManager
                 ? null
                 : max(1, $currentTimeout, $timeout);
             $nextRaw = $this->encryptValue(SaFoxUtil::toJson($tokens));
+            if ($pruned && !$this->renewLock('login:' . $loginType . ':' . hash('sha256', $loginId), 30)) {
+                throw new SaTokenException('账号会话锁租约已失效，请重试');
+            }
             if ($dao->compareAndSet($key, $currentRaw, $nextRaw, $indexTimeout)) {
                 return;
             }
