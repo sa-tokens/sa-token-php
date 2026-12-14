@@ -599,6 +599,28 @@ class RefreshTokenTest extends TestCase
         $this->assertNotEquals($result->getAccessToken(), $result2->getAccessToken());
     }
 
+    public function testNonRotatingRefreshKeepsTheCustomLifetimeBudget(): void
+    {
+        SaToken::getConfig()->setRefreshTokenRotation(false);
+        $manager = new class () extends TokenManager {
+            public function consumeRefreshToken(string $refreshToken): ?array
+            {
+                $record = parent::consumeRefreshToken($refreshToken);
+                sleep(1);
+                return $record;
+            }
+        };
+        $logic = new StpLogic('login', $manager);
+        $token = $logic->login('refresh-lifetime')->getAccessToken();
+        $refresh = $logic->createRefreshToken($token, 120);
+        $result = $logic->refreshToken($refresh);
+
+        self::assertSame($refresh, $result->getRefreshToken());
+        self::assertGreaterThan(0, $result->getRefreshExpire());
+        self::assertLessThan(120, $result->getRefreshExpire());
+        self::assertLessThanOrEqual($result->getRefreshExpire(), $manager->getRefreshTokenTimeout($refresh));
+    }
+
     public function testConcurrentRefreshWithoutRotationRevokesPreviousRotatedAccessToken(): void
     {
         SaToken::reset();

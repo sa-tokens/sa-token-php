@@ -375,6 +375,22 @@ class SaSessionTest extends TestCase
         }
     }
 
+    public function testTokenSessionFirstWriteUsesCurrentParentLifetime(): void
+    {
+        $logic = new StpLogic('login');
+        $token = $logic->login('session-lifetime')->getAccessToken();
+        SaTokenContext::setTokenOverride('login', $token);
+        $session = $logic->getTokenSession();
+        self::assertNotNull($session);
+
+        $logic->renewTimeout(120);
+        $session->set('theme', 'dark');
+        $timeout = SaToken::getDao()->getTimeout($session->getId());
+        self::assertGreaterThan(0, $timeout);
+        self::assertLessThanOrEqual(120, $timeout);
+        self::assertSame('dark', $logic->getTokenSession(false)?->get('theme'));
+    }
+
     public function testRevokedTokenCannotReadItsTokenSession(): void
     {
         $logic = new StpLogic('login');

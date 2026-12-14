@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SaToken\Sso;
 
 use SaToken\Exception\SaTokenException;
+use SensitiveParameter;
 
 /**
  * SSO 配置类
@@ -65,7 +66,7 @@ class SaSsoConfig
     /**
      * @param array<string, mixed> $config
      */
-    public function __construct(array $config = [])
+    public function __construct(#[SensitiveParameter] array $config = [])
     {
         foreach ($config as $key => $value) {
             $method = 'set' . ucfirst($key);
@@ -157,7 +158,7 @@ class SaSsoConfig
         return $this->clientSecret;
     }
 
-    public function setClientSecret(string $clientSecret): static
+    public function setClientSecret(#[SensitiveParameter] string $clientSecret): static
     {
         if ($clientSecret !== '' && strlen($clientSecret) < 32) {
             throw new SaTokenException('SSO 客户端密钥长度不足，至少需要 32 字节');

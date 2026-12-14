@@ -6,6 +6,7 @@ namespace SaToken\Sign;
 
 use SaToken\Exception\SaTokenException;
 use SaToken\SaToken;
+use SensitiveParameter;
 
 class SaSign
 {
@@ -40,7 +41,7 @@ class SaSign
     /**
      * @param array<string, mixed> $config
      */
-    public function __construct(array $config = [])
+    public function __construct(#[SensitiveParameter] array $config = [])
     {
         $key = $config['key'] ?? '';
         $this->key = is_string($key) ? $key : '';
@@ -64,7 +65,7 @@ class SaSign
      * @param  array<string, string|int> $params
      * @return array<string, string|int>
      */
-    public function signParams(array $params, ?string $method = null, ?string $path = null): array
+    public function signParams(#[SensitiveParameter] array $params, ?string $method = null, ?string $path = null): array
     {
         if (!isset($params['timestamp'])) {
             $params['timestamp'] = (string) time();
@@ -86,7 +87,7 @@ class SaSign
      *
      * @param array<string, string|int> $params
      */
-    public function verifySign(array $params, ?string $method = null, ?string $path = null): bool
+    public function verifySign(#[SensitiveParameter] array $params, ?string $method = null, ?string $path = null): bool
     {
         if (count($params) > self::MAX_SIGNED_PARAMS) {
             return false;
@@ -180,7 +181,7 @@ class SaSign
      *
      * @param array<string, string|int> $params
      */
-    protected function createSign(array $params, ?string $method = null, ?string $path = null): string
+    protected function createSign(#[SensitiveParameter] array $params, ?string $method = null, ?string $path = null): string
     {
         unset($params['sign']);
         ksort($params);

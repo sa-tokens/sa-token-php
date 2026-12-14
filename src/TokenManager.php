@@ -881,6 +881,9 @@ class TokenManager
 
             $sessionId = $preCapturedSessionId ?? SaFoxUtil::randomString(32);
             $tokenTimeout = $this->getDao()->getTimeout(self::TOKEN_PREFIX . $tokenValue);
+            if ($sessionValue === null && $tokenTimeout !== -1 && $tokenTimeout <= 0) {
+                return null;
+            }
             $lineageValue = $this->encryptBoundValue($sessionLineageKey, SaFoxUtil::toJson([
                 'loginId' => $loginId,
                 'loginType' => $loginType,
@@ -1623,9 +1626,7 @@ class TokenManager
             if ($services === []) {
                 $this->getDao()->delete($registryKey);
             } else {
-                $timeout = $this->getDao()->getTimeout($registryKey);
-                $effectiveTimeout = $timeout > 0 ? $timeout : null;
-                $this->getDao()->set($registryKey, $this->encryptBoundValue($registryKey, SaFoxUtil::toJson($services)), $effectiveTimeout);
+                $this->getDao()->update($registryKey, $this->encryptBoundValue($registryKey, SaFoxUtil::toJson($services)));
             }
         } finally {
             $this->releaseLock($tokenLockKey);

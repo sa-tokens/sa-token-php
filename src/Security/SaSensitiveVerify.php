@@ -7,6 +7,7 @@ namespace SaToken\Security;
 use SaToken\Exception\NotSafeException;
 use SaToken\Exception\SaTokenException;
 use SaToken\SaToken;
+use SensitiveParameter;
 
 class SaSensitiveVerify
 {
@@ -224,7 +225,7 @@ class SaSensitiveVerify
         }
     }
 
-    protected static function sendNotification(string $scene, string $code, mixed $loginId): void
+    protected static function sendNotification(string $scene, #[SensitiveParameter] string $code, mixed $loginId): void
     {
         $config = SaToken::getConfig();
         $sendCallback = $config->getSensitiveVerifyCallback();
@@ -234,7 +235,7 @@ class SaSensitiveVerify
         }
     }
 
-    public static function verifyCode(string $scene, string $code, mixed $loginId, string $loginType = 'login', ?string $tokenBinding = null): bool
+    public static function verifyCode(string $scene, #[SensitiveParameter] string $code, mixed $loginId, string $loginType = 'login', #[SensitiveParameter] ?string $tokenBinding = null): bool
     {
         $dao = SaToken::getDao();
         if (!$dao instanceof \SaToken\Dao\SaTokenDaoCompareAndUpdateInterface
@@ -297,7 +298,11 @@ class SaSensitiveVerify
                 }
 
                 $codeHash = $info['codeHash'] ?? null;
-                if (!is_string($codeHash) || !password_verify($code, $codeHash)) {
+                // Only generated numeric codes may reach the password backend.
+                // Malformed submissions still consume the same attempt budget.
+                if (!is_string($codeHash)
+                    || preg_match('/\A[0-9]{6,12}\z/', $code) !== 1
+                    || !password_verify($code, $codeHash)) {
                     return false;
                 }
 
@@ -341,14 +346,14 @@ class SaSensitiveVerify
         }
     }
 
-    public static function verifyCodeAndThrow(string $scene, string $code, mixed $loginId, string $loginType = 'login', ?string $tokenBinding = null): void
+    public static function verifyCodeAndThrow(string $scene, #[SensitiveParameter] string $code, mixed $loginId, string $loginType = 'login', #[SensitiveParameter] ?string $tokenBinding = null): void
     {
         if (!self::verifyCode($scene, $code, $loginId, $loginType, $tokenBinding)) {
             throw new NotSafeException('敏感操作验证失败');
         }
     }
 
-    public static function isVerified(string $scene, mixed $loginId, string $loginType = 'login', ?string $tokenBinding = null): bool
+    public static function isVerified(string $scene, mixed $loginId, string $loginType = 'login', #[SensitiveParameter] ?string $tokenBinding = null): bool
     {
         $dao = SaToken::getDao();
         $key = self::getKey($scene, $loginId, $loginType);
@@ -374,7 +379,7 @@ class SaSensitiveVerify
     }
 
     /** Issue a one-time safe token only after consuming a successful OTP verification. */
-    public static function createSafeTokenAfterVerified(string $scene, mixed $loginId, string $loginType = 'login', int $validSeconds = 600, ?string $tokenBinding = null): string
+    public static function createSafeTokenAfterVerified(string $scene, mixed $loginId, string $loginType = 'login', int $validSeconds = 600, #[SensitiveParameter] ?string $tokenBinding = null): string
     {
         self::validateLifetime($validSeconds);
         if (!self::consumeVerified($scene, $loginId, $loginType, $tokenBinding)) {
@@ -385,7 +390,7 @@ class SaSensitiveVerify
     }
 
     /** Atomically consume a successful OTP verification before issuing a safe token. */
-    protected static function consumeVerified(string $scene, mixed $loginId, string $loginType, ?string $tokenBinding = null): bool
+    protected static function consumeVerified(string $scene, mixed $loginId, string $loginType, #[SensitiveParameter] ?string $tokenBinding = null): bool
     {
         $dao = SaToken::getDao();
         if (!$dao instanceof \SaToken\Dao\SaTokenDaoCompareAndDeleteInterface) {
@@ -568,7 +573,7 @@ class SaSensitiveVerify
     }
 
     /** Issue the bearer only after the verified OTP state has been consumed. */
-    protected static function issueSafeToken(string $scene, mixed $loginId, string $loginType = 'login', int $validSeconds = 600, ?string $tokenBinding = null): string
+    protected static function issueSafeToken(string $scene, mixed $loginId, string $loginType = 'login', int $validSeconds = 600, #[SensitiveParameter] ?string $tokenBinding = null): string
     {
         self::validateLifetime($validSeconds);
         $token = bin2hex(random_bytes(32));
@@ -591,8 +596,12 @@ class SaSensitiveVerify
         return $token;
     }
 
-    public static function verifySafeToken(string $scene, string $token, mixed $loginId, string $loginType = 'login', ?string $tokenBinding = null): bool
+    public static function verifySafeToken(string $scene, #[SensitiveParameter] string $token, mixed $loginId, string $loginType = 'login', #[SensitiveParameter] ?string $tokenBinding = null): bool
     {
+        if (preg_match('/\A[0-9a-f]{64}\z/', $token) !== 1) {
+            return false;
+        }
+
         $loginIdStr = self::normalizeLoginId($loginId);
         $key = self::getSafeTokenKey($scene, $loginIdStr, $loginType, $token, $tokenBinding);
         $dao = SaToken::getDao();
@@ -649,7 +658,7 @@ class SaSensitiveVerify
         return is_string($consumedHash) && hash_equals($consumedHash, hash('sha256', $token));
     }
 
-    protected static function getSafeTokenKey(string $scene, string $loginId, string $loginType, string $token, ?string $tokenBinding): string
+    protected static function getSafeTokenKey(string $scene, string $loginId, string $loginType, #[SensitiveParameter] string $token, #[SensitiveParameter] ?string $tokenBinding): string
     {
         $key = self::$keyPrefix . \SaToken\TokenManager::encodeKeyComponent($loginType)
             . ':safe-token:' . \SaToken\TokenManager::encodeKeyComponent($scene)
@@ -658,7 +667,7 @@ class SaSensitiveVerify
         return $tokenBinding !== null ? $key . ':binding:' . hash('sha256', $tokenBinding) : $key;
     }
 
-    public static function verifySafeTokenAndThrow(string $scene, string $token, mixed $loginId, string $loginType = 'login', ?string $tokenBinding = null): void
+    public static function verifySafeTokenAndThrow(string $scene, #[SensitiveParameter] string $token, mixed $loginId, string $loginType = 'login', #[SensitiveParameter] ?string $tokenBinding = null): void
     {
         if (!self::verifySafeToken($scene, $token, $loginId, $loginType, $tokenBinding)) {
             throw new NotSafeException('安全验证令牌无效或已过期');

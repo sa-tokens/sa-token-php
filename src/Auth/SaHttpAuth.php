@@ -9,6 +9,7 @@ use SaToken\SaToken;
 use SaToken\Security\SaAntiBruteUtil;
 use SaToken\StpUtil;
 use SaToken\Util\SaTokenContext;
+use SensitiveParameter;
 
 class SaHttpAuth
 {
@@ -81,19 +82,19 @@ class SaHttpAuth
         SaAntiBruteUtil::checkAndThrow($username);
 
         try {
-            $loginId = ($this->basicValidator)($username, $password);
-        } catch (\Throwable $exception) {
-            SaAntiBruteUtil::recordFailure($username);
-            throw $exception;
-        }
+            try {
+                $loginId = ($this->basicValidator)($username, $password);
+            } catch (\Throwable $exception) {
+                SaAntiBruteUtil::recordFailure($username);
+                throw $exception;
+            }
 
-        if ($loginId === null || is_bool($loginId) || !is_scalar($loginId) || $loginId === '') {
-            SaAntiBruteUtil::recordFailure($username);
-            $this->sendChallenge($realm);
-            throw new SaTokenException('Basic 认证失败');
-        }
+            if ($loginId === null || is_bool($loginId) || !is_scalar($loginId) || $loginId === '') {
+                SaAntiBruteUtil::recordFailure($username);
+                $this->sendChallenge($realm);
+                throw new SaTokenException('Basic 认证失败');
+            }
 
-        try {
             $result = StpUtil::login($loginId);
             SaAntiBruteUtil::clearCurrentAccountFailures($username);
             SaTokenContext::setTokenOverride(StpUtil::getStpLogic()->getLoginType(), $result->getAccessToken());
@@ -188,7 +189,7 @@ class SaHttpAuth
         string $nc,
         string $cnonce,
         string $uri,
-        string $response,
+        #[SensitiveParameter] string $response,
         string $method,
         string $realm
     ): void {
@@ -384,7 +385,7 @@ class SaHttpAuth
     /**
      * @return array<string, string>
      */
-    public function parseDigestHeader(string $header): array
+    public function parseDigestHeader(#[SensitiveParameter] string $header): array
     {
         if (strlen($header) > self::MAX_DIGEST_HEADER_BYTES) {
             return [];

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SaToken\OAuth2\Data;
 
+use SensitiveParameter;
+
 /**
  * OAuth2 客户端信息数据类
  *
@@ -32,7 +34,7 @@ class SaOAuth2Client
     /**
      * @param array<string, mixed> $data
      */
-    public function __construct(array $data = [])
+    public function __construct(#[SensitiveParameter] array $data = [])
     {
         foreach ($data as $key => $value) {
             $method = 'set' . ucfirst($key);
@@ -58,7 +60,7 @@ class SaOAuth2Client
         return $this->clientSecret;
     }
 
-    public function setClientSecret(string $clientSecret): static
+    public function setClientSecret(#[SensitiveParameter] string $clientSecret): static
     {
         $this->clientSecret = $clientSecret;
         return $this;

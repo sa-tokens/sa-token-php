@@ -9,6 +9,7 @@ use SaToken\OAuth2\Data\SaOAuth2AuthorizationCode;
 use SaToken\OAuth2\Data\SaOAuth2Client;
 use SaToken\OAuth2\Data\SaOAuth2IdToken;
 use SaToken\SaToken;
+use SensitiveParameter;
 
 class SaOAuth2Manager
 {
@@ -18,7 +19,7 @@ class SaOAuth2Manager
     /**
      * @param SaOAuth2Config|array<string, mixed>|null $config
      */
-    public function __construct(SaOAuth2Config|array|null $config = null)
+    public function __construct(#[SensitiveParameter] SaOAuth2Config|array|null $config = null)
     {
         if ($config instanceof SaOAuth2Config) {
             $this->config = $config;
@@ -32,7 +33,7 @@ class SaOAuth2Manager
         $this->handle = new SaOAuth2Handle($this->config);
     }
 
-    public function registerClient(SaOAuth2Client $client): void
+    public function registerClient(#[SensitiveParameter] SaOAuth2Client $client): void
     {
         $this->handle->registerClient($client);
     }
@@ -57,32 +58,32 @@ class SaOAuth2Manager
         );
     }
 
-    public function exchangeTokenByCode(string $code, string $clientId, string $clientSecret, string $redirectUri = '', string $codeVerifier = ''): SaOAuth2AccessToken
+    public function exchangeTokenByCode(#[SensitiveParameter] string $code, string $clientId, #[SensitiveParameter] string $clientSecret, string $redirectUri = '', #[SensitiveParameter] string $codeVerifier = ''): SaOAuth2AccessToken
     {
         return $this->handle->exchangeTokenByCode($code, $clientId, $clientSecret, $redirectUri, $codeVerifier);
     }
 
-    public function refreshToken(string $refreshToken, string $clientId, string $clientSecret): SaOAuth2AccessToken
+    public function refreshToken(#[SensitiveParameter] string $refreshToken, string $clientId, #[SensitiveParameter] string $clientSecret): SaOAuth2AccessToken
     {
         return $this->handle->refreshToken($refreshToken, $clientId, $clientSecret);
     }
 
-    public function tokenByPassword(string $clientId, string $clientSecret, string $username, string $password, string $scope = ''): SaOAuth2AccessToken
+    public function tokenByPassword(string $clientId, #[SensitiveParameter] string $clientSecret, string $username, #[SensitiveParameter] string $password, string $scope = ''): SaOAuth2AccessToken
     {
         return $this->handle->tokenByPassword($clientId, $clientSecret, $username, $password, $scope);
     }
 
-    public function tokenByClientCredentials(string $clientId, string $clientSecret, string $scope = ''): SaOAuth2AccessToken
+    public function tokenByClientCredentials(string $clientId, #[SensitiveParameter] string $clientSecret, string $scope = ''): SaOAuth2AccessToken
     {
         return $this->handle->tokenByClientCredentials($clientId, $clientSecret, $scope);
     }
 
-    public function validateAccessToken(string $accessToken): ?SaOAuth2AccessToken
+    public function validateAccessToken(#[SensitiveParameter] string $accessToken): ?SaOAuth2AccessToken
     {
         return $this->handle->validateAccessToken($accessToken);
     }
 
-    public function revokeAccessToken(string $accessToken): void
+    public function revokeAccessToken(#[SensitiveParameter] string $accessToken): void
     {
         $this->handle->revokeAccessToken($accessToken);
     }

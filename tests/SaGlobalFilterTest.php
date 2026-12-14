@@ -7,6 +7,7 @@ namespace SaToken\Tests;
 use PHPUnit\Framework\TestCase;
 use SaToken\Config\SaTokenConfig;
 use SaToken\Dao\SaTokenDaoMemory;
+use SaToken\Exception\SaTokenException;
 use SaToken\Middleware\SaGlobalFilter;
 use SaToken\SaToken;
 use SaToken\Util\SaTokenContext;
@@ -91,6 +92,19 @@ class SaGlobalFilterTest extends TestCase
         $this->assertEquals('Content-Type, Authorization', $this->responseTracker->headers['Access-Control-Allow-Headers']);
         $this->assertEquals('true', $this->responseTracker->headers['Access-Control-Allow-Credentials']);
         $this->assertEquals('3600', $this->responseTracker->headers['Access-Control-Max-Age']);
+    }
+
+    public function testCorsConfigurationIsValidatedBeforeHeadersAreWritten(): void
+    {
+        $filter = new SaGlobalFilter();
+        $filter->setCors(['allowOrigin' => '*', 'allowMethods' => 'GET', 'allowCredentials' => true]);
+
+        $this->expectException(SaTokenException::class);
+        try {
+            $filter->applyCorsHeaders();
+        } finally {
+            self::assertSame([], $this->responseTracker->headers);
+        }
     }
 
     public function testCorsPreservesExistingVaryTokens(): void

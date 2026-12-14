@@ -109,7 +109,11 @@ trait StpLogicRefreshTokenTrait
                     }
                 }
             }
+            $checkedAt = time();
             $remainingTimeout = $this->tokenManager->getRefreshTokenTimeout($refreshToken);
+            if (!$config->isRefreshTokenRotation() && $remainingTimeout !== -1 && $remainingTimeout <= 0) {
+                throw new SaTokenException('RefreshToken 无效或已过期');
+            }
 
             $oldAccessToken = is_string($data['accessToken'] ?? null) ? $data['accessToken'] : '';
             // Validate rotation capability while both credentials are still
@@ -234,7 +238,12 @@ trait StpLogicRefreshTokenTrait
             } else {
                 // 未开启轮换时保留原 RefreshToken 并重新绑定到新 AccessToken，
                 // 避免一次刷新后客户端永久失去刷新能力
-                $rtTimeout = ($remainingTimeout > 0) ? $remainingTimeout : $config->getRefreshTokenTimeout();
+                $rtTimeout = $remainingTimeout === -1
+                    ? $config->getRefreshTokenTimeout()
+                    : $remainingTimeout - max(0, time() - $checkedAt);
+                if ($remainingTimeout > 0 && $rtTimeout <= 0) {
+                    throw new SaTokenException('RefreshToken 已过期');
+                }
                 $this->tokenManager->saveRefreshToken($refreshToken, $newAccessToken, $loginId, $this->loginType, $rtTimeout);
                 $result->setRefreshToken($refreshToken)
                     ->setRefreshExpire($rtTimeout > 0 ? $rtTimeout : 0);

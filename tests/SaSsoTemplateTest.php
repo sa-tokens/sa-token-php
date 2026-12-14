@@ -45,6 +45,34 @@ class SaSsoTemplateTest extends TestCase
         $this->assertEquals(64, strlen($signed['sign']));
     }
 
+    public function testSignedParameterBudgetIncludesSignature(): void
+    {
+        $template = new SaSsoTemplate('intl');
+        $key = random_bytes(32);
+        $params = [];
+        for ($i = 0; $i < 127; ++$i) {
+            $params['field' . $i] = 'value';
+        }
+
+        $signed = $template->signParams($params, $key);
+        self::assertCount(128, $signed);
+        self::assertTrue($template->verifySign($signed, $key));
+
+        $this->expectException(SaTokenException::class);
+        $template->signParams($params + ['extra' => 'value'], $key);
+    }
+
+    public function testSigningUsesTheSameSeparatorAcrossPhpConfigurations(): void
+    {
+        $template = new SaSsoTemplate('intl');
+        $key = random_bytes(32);
+        $this->iniSet('arg_separator.output', '&amp;');
+        $signed = $template->signParams(['client' => 'app', 'timestamp' => '1700000000'], $key);
+        self::assertSame(hash_hmac('sha256', 'client=app&timestamp=1700000000&key=' . $key, $key), $signed['sign']);
+        $this->iniSet('arg_separator.output', '&');
+        self::assertTrue($template->verifySign($signed, $key));
+    }
+
     public function testSignParamsWithSmMode(): void
     {
         if (!class_exists(\CryptoSm\SM3\Sm3::class)) {

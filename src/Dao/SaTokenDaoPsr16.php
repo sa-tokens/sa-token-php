@@ -155,21 +155,33 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
 
     protected function updateCachePreservingTtl(string $key, string $value): bool
     {
+        return $this->updateRecord($key, $value, null);
+    }
+
+    /** Compare and preserve expiry from the same snapshot under the host lock. */
+    private function updateRecord(string $key, string $value, ?string $expectedValue): bool
+    {
         try {
             $cacheKey = $this->normalizeKey($key);
             $storedValue = $this->cache->get($cacheKey);
             if ($storedValue === null) {
-                return true;
+                return $expectedValue === null;
             }
 
             if (is_string($storedValue) && str_starts_with($storedValue, self::RECORD_PREFIX)) {
                 $record = $this->decodeCacheRecord($storedValue);
+                if ($expectedValue !== null && ($record['value'] ?? null) !== $expectedValue) {
+                    return false;
+                }
                 if ($record === null) {
                     $this->deleteCache($key);
                     return true;
                 }
                 $expiresAt = $record['expiresAt'];
             } else {
+                if ($expectedValue !== null && (!is_scalar($storedValue) || (string) $storedValue !== $expectedValue)) {
+                    return false;
+                }
                 // Upgrade a legacy value in place only when its lifetime is known.
                 $expiresAt = $this->getSharedExpiresAt($key);
             }
@@ -180,7 +192,7 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
             $remaining = $expiresAt - time();
             if ($remaining <= 0) {
                 $this->deleteCache($key);
-                return true;
+                return $expectedValue === null;
             }
 
             // Round up the backend TTL so its physical expiry cannot precede
@@ -241,8 +253,9 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
             }
             $remaining = $expiresAt - time();
             return $remaining > 0 ? $remaining : -2;
-        } catch (InvalidArgumentException) {
-            return -1;
+        } catch (InvalidArgumentException $exception) {
+            // Only an explicit permanent record may report -1.
+            throw new SaTokenException('PSR-16 缓存有效期读取失败', 0, $exception);
         }
     }
 
@@ -479,17 +492,7 @@ class SaTokenDaoPsr16 implements SaTokenDaoInterface, SaTokenDaoCompareAndDelete
 
     public function compareAndUpdate(string $key, string $expectedValue, string $newValue): bool
     {
-        return $this->withAtomicLock($key, function () use ($key, $expectedValue, $newValue): bool {
-            if ($this->get($key) !== $expectedValue) {
-                return false;
-            }
-
-            try {
-                return $this->updateCachePreservingTtl($key, $newValue);
-            } catch (InvalidArgumentException) {
-                return false;
-            }
-        });
+        return $this->withAtomicLock($key, fn (): bool => $this->updateRecord($key, $newValue, $expectedValue));
     }
 
     public function deleteIfExpired(string $key): bool

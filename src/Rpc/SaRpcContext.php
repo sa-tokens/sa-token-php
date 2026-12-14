@@ -8,6 +8,7 @@ use SaToken\Exception\SaTokenException;
 use SaToken\SaToken;
 use SaToken\StpUtil;
 use SaToken\Util\SaTokenContext;
+use SensitiveParameter;
 
 class SaRpcContext
 {
@@ -35,7 +36,7 @@ class SaRpcContext
      * @param  array<string, string> $headers
      * @return array<string, string>
      */
-    public static function attachToHeaders(array $headers = []): array
+    public static function attachToHeaders(#[SensitiveParameter] array $headers = []): array
     {
         $headers = self::removeForwardedAuthHeaders($headers);
         $tokenValue = StpUtil::getTokenValue();
@@ -56,7 +57,7 @@ class SaRpcContext
         return $headers;
     }
 
-    public static function attachToRequest(\Psr\Http\Message\RequestInterface $request): \Psr\Http\Message\RequestInterface
+    public static function attachToRequest(#[SensitiveParameter] \Psr\Http\Message\RequestInterface $request): \Psr\Http\Message\RequestInterface
     {
         foreach (self::getForwardedAuthHeaderNames() as $headerName) {
             $request = $request->withoutHeader($headerName);
@@ -78,7 +79,7 @@ class SaRpcContext
         return $request;
     }
 
-    protected static function assertSafeHeaderValue(string $value): void
+    protected static function assertSafeHeaderValue(#[SensitiveParameter] string $value): void
     {
         if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
             throw new SaTokenException('RPC 认证信息包含无效 Header 字符');
@@ -88,7 +89,7 @@ class SaRpcContext
     /** @param array<string, string> $headers
      * @return array<string, string>
      */
-    protected static function removeForwardedAuthHeaders(array $headers): array
+    protected static function removeForwardedAuthHeaders(#[SensitiveParameter] array $headers): array
     {
         $authHeaderNames = self::getForwardedAuthHeaderNames();
         foreach (array_keys($headers) as $headerName) {

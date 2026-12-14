@@ -10,6 +10,7 @@ use SaToken\Sso\SaSsoConfig;
 use SaToken\Sso\SaSsoHandle;
 use SaToken\StpUtil;
 use SaToken\Util\SaFoxUtil;
+use SensitiveParameter;
 
 /**
  * SSO 模式三：前后端分离架构
@@ -26,7 +27,7 @@ class SsoModeFrontSeparate
 {
     protected SaSsoHandle $handle;
 
-    public function __construct(SaSsoConfig $config)
+    public function __construct(#[SensitiveParameter] SaSsoConfig $config)
     {
         $this->handle = new SaSsoHandle($config);
     }
@@ -40,7 +41,7 @@ class SsoModeFrontSeparate
      * @return array{tokenValue: string, loginId: mixed, tokenName: string}
      * @throws SaTokenException
      */
-    public function doLoginByTicket(string $ticket, ?string $state = null): array
+    public function doLoginByTicket(#[SensitiveParameter] string $ticket, #[SensitiveParameter] ?string $state = null): array
     {
         if (SaFoxUtil::isEmpty($ticket)) {
             throw new SaTokenException('ticket 不能为空');
@@ -80,7 +81,7 @@ class SsoModeFrontSeparate
     /**
      * @param array<string, mixed>|null $params
      */
-    public function doSloCallback(mixed $loginId, ?array $params = null): void
+    public function doSloCallback(mixed $loginId, #[SensitiveParameter] ?array $params = null): void
     {
         $this->handle->doSloCallback($loginId, $params);
     }

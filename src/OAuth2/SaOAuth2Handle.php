@@ -20,6 +20,7 @@ use SaToken\StpUtil;
 use SaToken\Util\SaFoxUtil;
 use SaToken\Util\SaTokenContext;
 use SaToken\Util\SaTokenEncryptor;
+use SensitiveParameter;
 
 /**
  * OAuth2 请求处理器
@@ -49,7 +50,7 @@ class SaOAuth2Handle
 
     protected const CLIENT_PREFIX = 'oauth2:client:';
 
-    public function __construct(SaOAuth2Config $config)
+    public function __construct(#[SensitiveParameter] SaOAuth2Config $config)
     {
         $this->config = $config;
     }
@@ -63,7 +64,7 @@ class SaOAuth2Handle
      * @return void
      * @throws SaTokenException
      */
-    public function registerClient(SaOAuth2Client $client): void
+    public function registerClient(#[SensitiveParameter] SaOAuth2Client $client): void
     {
         if ($client->getClientId() === '') {
             throw new SaTokenException('注册客户端必须提供 clientId');
@@ -86,11 +87,9 @@ class SaOAuth2Handle
         } elseif (strlen($clientSecret) < 32) {
             throw new SaTokenException("注册客户端 {$client->getClientId()} 的 clientSecret 至少需要 32 字节");
         }
-        $this->getDao()->set(
-            self::CLIENT_PREFIX . $client->getClientId(),
-            $this->encryptValue(SaFoxUtil::toJson($client->toArray())),
-            null
-        );
+        // Encryption can initialize storage configuration on first use.
+        $value = $this->encryptValue(SaFoxUtil::toJson($client->toArray()));
+        $this->getDao()->set(self::CLIENT_PREFIX . $client->getClientId(), $value, null);
     }
 
     public function getClient(string $clientId): ?SaOAuth2Client
@@ -189,7 +188,7 @@ class SaOAuth2Handle
      * @return SaOAuth2AccessToken
      * @throws SaTokenException
      */
-    public function exchangeTokenByCode(string $code, string $clientId, string $clientSecret, string $redirectUri = '', string $codeVerifier = ''): SaOAuth2AccessToken
+    public function exchangeTokenByCode(#[SensitiveParameter] string $code, string $clientId, #[SensitiveParameter] string $clientSecret, string $redirectUri = '', #[SensitiveParameter] string $codeVerifier = ''): SaOAuth2AccessToken
     {
         $this->validateOpaqueCredentialLength($code, '授权码');
         $this->validateClientIdLength($clientId);
@@ -313,7 +312,7 @@ class SaOAuth2Handle
      *
      * @throws SaTokenException
      */
-    protected function validateCodeVerifier(SaOAuth2AuthorizationCode $codeData, string $codeVerifier): void
+    protected function validateCodeVerifier(#[SensitiveParameter] SaOAuth2AuthorizationCode $codeData, #[SensitiveParameter] string $codeVerifier): void
     {
         if ($codeVerifier === '') {
             throw new SaTokenException('该授权码绑定了 PKCE，必须提交 code_verifier');
@@ -339,7 +338,7 @@ class SaOAuth2Handle
      * @return SaOAuth2AccessToken
      * @throws SaTokenException
      */
-    public function refreshToken(string $refreshToken, string $clientId, string $clientSecret): SaOAuth2AccessToken
+    public function refreshToken(#[SensitiveParameter] string $refreshToken, string $clientId, #[SensitiveParameter] string $clientSecret): SaOAuth2AccessToken
     {
         $this->validateOpaqueCredentialLength($refreshToken, '刷新令牌');
         $this->validateClientIdLength($clientId);
@@ -438,7 +437,7 @@ class SaOAuth2Handle
     /**
      * 获取刷新锁身份；家族 RT 共用同一把锁，旧版无家族数据时退回单 RT 锁。
      */
-    protected function getRefreshTokenFamilyLockIdentity(string $refreshToken): string
+    protected function getRefreshTokenFamilyLockIdentity(#[SensitiveParameter] string $refreshToken): string
     {
         $tokenHash = hash('sha256', $refreshToken);
         $consumedFamily = $this->getConsumedRefreshFamily($refreshToken);
@@ -459,7 +458,7 @@ class SaOAuth2Handle
         return 'legacy:' . $tokenHash;
     }
 
-    protected function refreshTokenUnlocked(string $refreshToken, string $clientId, string $clientSecret): SaOAuth2AccessToken
+    protected function refreshTokenUnlocked(#[SensitiveParameter] string $refreshToken, string $clientId, #[SensitiveParameter] string $clientSecret): SaOAuth2AccessToken
     {
         $client = $this->validateClientWithSecret($clientId, $clientSecret);
         $this->validateGrantTypeForClient($client, 'refresh_token');
@@ -695,7 +694,7 @@ class SaOAuth2Handle
      * Validate persisted expiry metadata instead of trusting the DAO TTL alone.
      * @param array<string, mixed> $data
      */
-    protected function isRefreshTokenRecordValid(array $data): bool
+    protected function isRefreshTokenRecordValid(#[SensitiveParameter] array $data): bool
     {
         if (!is_int($data['createTime'] ?? null) || !is_int($data['expiresIn'] ?? null)) {
             return false;
@@ -817,7 +816,7 @@ class SaOAuth2Handle
         }
     }
 
-    protected function updateTokenFamilyCurrentDescendants(string $familyMarkerKey, string $accessToken, string $childRefreshToken, ?int $markerTimeout): void
+    protected function updateTokenFamilyCurrentDescendants(string $familyMarkerKey, #[SensitiveParameter] string $accessToken, #[SensitiveParameter] string $childRefreshToken, ?int $markerTimeout): void
     {
         $markerJson = $this->getDao()->get($familyMarkerKey);
         if ($markerJson === null) {
@@ -882,7 +881,7 @@ class SaOAuth2Handle
     /** @param array<mixed> $tokens
      * @param array<mixed> $childRefreshTokens
      */
-    protected function getTokenFamilyMarkerTimeout(array $tokens, array $childRefreshTokens): ?int
+    protected function getTokenFamilyMarkerTimeout(#[SensitiveParameter] array $tokens, #[SensitiveParameter] array $childRefreshTokens): ?int
     {
         $timeout = max(1, $this->config->getAccessTokenTimeout(), $this->config->getRefreshTokenTimeout());
         $now = time();
@@ -931,7 +930,7 @@ class SaOAuth2Handle
     }
 
     /** @param array<string, mixed> $record */
-    protected function extendTokenFamilyMarkerTimeout(?int $timeout, array $record): ?int
+    protected function extendTokenFamilyMarkerTimeout(?int $timeout, #[SensitiveParameter] array $record): ?int
     {
         $expiresIn = $record['expiresIn'] ?? null;
         $createTime = $record['createTime'] ?? null;
@@ -960,7 +959,7 @@ class SaOAuth2Handle
      * @return SaOAuth2AccessToken
      * @throws SaTokenException
      */
-    public function tokenByPassword(string $clientId, string $clientSecret, string $username, string $password, string $scope = ''): SaOAuth2AccessToken
+    public function tokenByPassword(string $clientId, #[SensitiveParameter] string $clientSecret, string $username, #[SensitiveParameter] string $password, string $scope = ''): SaOAuth2AccessToken
     {
         $this->validateClientIdLength($clientId);
         $this->validateClientSecretLength($clientSecret);
@@ -1033,7 +1032,7 @@ class SaOAuth2Handle
      * @return SaOAuth2AccessToken
      * @throws SaTokenException
      */
-    public function tokenByClientCredentials(string $clientId, string $clientSecret, string $scope = ''): SaOAuth2AccessToken
+    public function tokenByClientCredentials(string $clientId, #[SensitiveParameter] string $clientSecret, string $scope = ''): SaOAuth2AccessToken
     {
         if (!in_array('client_credentials', $this->config->getGrantTypes(), true)) {
             throw new SaTokenException('不支持客户端凭证模式');
@@ -1075,7 +1074,7 @@ class SaOAuth2Handle
      * @param  string                   $accessToken 访问令牌
      * @return SaOAuth2AccessToken|null
      */
-    public function validateAccessToken(string $accessToken): ?SaOAuth2AccessToken
+    public function validateAccessToken(#[SensitiveParameter] string $accessToken): ?SaOAuth2AccessToken
     {
         if ($accessToken === '' || strlen($accessToken) > self::MAX_OPAQUE_CREDENTIAL_BYTES) {
             return null;
@@ -1117,7 +1116,7 @@ class SaOAuth2Handle
      * @param  string $accessToken 访问令牌
      * @return void
      */
-    public function revokeAccessToken(string $accessToken): void
+    public function revokeAccessToken(#[SensitiveParameter] string $accessToken): void
     {
         $this->validateOpaqueCredentialLength($accessToken, '访问令牌');
 
@@ -1186,7 +1185,7 @@ class SaOAuth2Handle
     }
 
     /** Remove an access token and its paired refresh token without acquiring locks. */
-    protected function revokeAccessTokenUnlocked(string $accessToken): void
+    protected function revokeAccessTokenUnlocked(#[SensitiveParameter] string $accessToken): void
     {
         $json = $this->getDao()->get($this->buildAccessTokenKey($accessToken));
         if ($json !== null) {
@@ -1236,7 +1235,7 @@ class SaOAuth2Handle
         return $this->validateScopeForClient($this->validateClient($clientId), $scope);
     }
 
-    public function checkScope(string $accessToken, string $requiredScope): bool
+    public function checkScope(#[SensitiveParameter] string $accessToken, string $requiredScope): bool
     {
         if ($requiredScope === '' || trim($requiredScope) !== $requiredScope || preg_match('/\s/', $requiredScope) === 1) {
             return false;
@@ -1256,14 +1255,14 @@ class SaOAuth2Handle
         return in_array($requiredScope, $scopes, true);
     }
 
-    public function checkScopeAndThrow(string $accessToken, string $requiredScope): void
+    public function checkScopeAndThrow(#[SensitiveParameter] string $accessToken, string $requiredScope): void
     {
         if (!$this->checkScope($accessToken, $requiredScope)) {
             throw new SaTokenException("权限不足，缺少 scope: {$requiredScope}");
         }
     }
 
-    public function hasScope(string $accessToken, string $scope): bool
+    public function hasScope(#[SensitiveParameter] string $accessToken, string $scope): bool
     {
         return $this->checkScope($accessToken, $scope);
     }
@@ -1436,7 +1435,7 @@ class SaOAuth2Handle
     /**
      * 创建刷新令牌
      */
-    protected function createRefreshToken(string $clientId, mixed $loginId, string $accessToken, string $scope = '', string $familyId = ''): SaOAuth2RefreshToken
+    protected function createRefreshToken(string $clientId, mixed $loginId, #[SensitiveParameter] string $accessToken, string $scope = '', string $familyId = ''): SaOAuth2RefreshToken
     {
         $rtStr = SaFoxUtil::randomString(64);
         $expiresIn = $this->config->getRefreshTokenTimeout();
@@ -1470,7 +1469,7 @@ class SaOAuth2Handle
     /**
      * 获取授权码数据
      */
-    protected function getAuthorizationCode(string $code): ?SaOAuth2AuthorizationCode
+    protected function getAuthorizationCode(#[SensitiveParameter] string $code): ?SaOAuth2AuthorizationCode
     {
         $key = $this->buildCodeKey($code);
         $json = $this->getDao()->get($key);
@@ -1490,7 +1489,7 @@ class SaOAuth2Handle
         return new SaOAuth2AuthorizationCode($data);
     }
 
-    protected function consumeAuthorizationCode(string $code): ?SaOAuth2AuthorizationCode
+    protected function consumeAuthorizationCode(#[SensitiveParameter] string $code): ?SaOAuth2AuthorizationCode
     {
         $dao = $this->getDao();
         if (!$dao instanceof \SaToken\Dao\SaTokenDaoCompareAndDeleteInterface) {
@@ -1518,7 +1517,7 @@ class SaOAuth2Handle
     /**
      * 获取刷新令牌数据
      */
-    protected function getRefreshTokenData(string $refreshToken): ?SaOAuth2RefreshToken
+    protected function getRefreshTokenData(#[SensitiveParameter] string $refreshToken): ?SaOAuth2RefreshToken
     {
         $json = $this->getDao()->get($this->buildRefreshTokenKey($refreshToken));
         if ($json === null) {
@@ -1556,7 +1555,7 @@ class SaOAuth2Handle
      * 空密钥一律拒绝（hash_equals('', '') === true 的空密码绕过）；
      * 连续失败达到配置阈值后临时锁定，防止 client_secret 在线爆破
      */
-    protected function validateClientWithSecret(string $clientId, string $clientSecret): SaOAuth2Client
+    protected function validateClientWithSecret(string $clientId, #[SensitiveParameter] string $clientSecret): SaOAuth2Client
     {
         $this->validateClientIdLength($clientId);
         $this->validateClientSecretLength($clientSecret);
@@ -1581,14 +1580,14 @@ class SaOAuth2Handle
         }
     }
 
-    protected function validateClientSecretLength(string $clientSecret): void
+    protected function validateClientSecretLength(#[SensitiveParameter] string $clientSecret): void
     {
         if (strlen($clientSecret) > self::MAX_CLIENT_SECRET_BYTES) {
             throw new SaTokenException('client_secret 长度不能超过 ' . self::MAX_CLIENT_SECRET_BYTES . ' 字节');
         }
     }
 
-    protected function validateOpaqueCredentialLength(string $credential, string $label): void
+    protected function validateOpaqueCredentialLength(#[SensitiveParameter] string $credential, string $label): void
     {
         if ($credential === '' || strlen($credential) > self::MAX_OPAQUE_CREDENTIAL_BYTES) {
             throw new SaTokenException($label . '长度无效，最大为 ' . self::MAX_OPAQUE_CREDENTIAL_BYTES . ' 字节');
@@ -1599,7 +1598,7 @@ class SaOAuth2Handle
      * 校验请求 scope 是客户端注册 scopes 的子集。
      * 未配置 scope 白名单的客户端只能请求空 scope，防止客户端自行声明权限。
      */
-    protected function validateScopeForClient(SaOAuth2Client $client, string $scope): string
+    protected function validateScopeForClient(#[SensitiveParameter] SaOAuth2Client $client, string $scope): string
     {
         if ($scope === '') {
             return '';
@@ -1642,7 +1641,7 @@ class SaOAuth2Handle
      * 客户端未注册 grantTypes 时继承全局配置；全局配置仍是管理员的
      * 最终开关，便于紧急关闭某种授权模式。
      */
-    protected function validateGrantTypeForClient(SaOAuth2Client $client, string $grantType): void
+    protected function validateGrantTypeForClient(#[SensitiveParameter] SaOAuth2Client $client, string $grantType): void
     {
         if (!in_array($grantType, $this->config->getGrantTypes(), true)) {
             $message = $grantType === 'implicit'
@@ -1720,7 +1719,7 @@ class SaOAuth2Handle
         $this->validateRedirectUriForClient($this->validateClient($clientId), $redirectUri);
     }
 
-    protected function validateRedirectUriForClient(SaOAuth2Client $client, string $redirectUri): void
+    protected function validateRedirectUriForClient(#[SensitiveParameter] SaOAuth2Client $client, string $redirectUri): void
     {
         if ($redirectUri === '') {
             throw new SaTokenException('回调地址不能为空');
@@ -1805,7 +1804,7 @@ class SaOAuth2Handle
      * @param  string $password 密码
      * @return mixed  登录 ID，验证失败返回 null 或 false
      */
-    protected function validateUserCredentials(string $username, string $password): mixed
+    protected function validateUserCredentials(string $username, #[SensitiveParameter] string $password): mixed
     {
         if ($this->userCredentialsValidator !== null) {
             return ($this->userCredentialsValidator)($username, $password);
@@ -1822,12 +1821,12 @@ class SaOAuth2Handle
      * @param  string          $accessToken Access token for at_hash.
      * @return SaOAuth2IdToken
      */
-    public function generateIdToken(string $clientId, mixed $loginId, string $scope = '', string $nonce = '', string $accessToken = ''): SaOAuth2IdToken
+    public function generateIdToken(string $clientId, mixed $loginId, string $scope = '', string $nonce = '', #[SensitiveParameter] string $accessToken = ''): SaOAuth2IdToken
     {
         throw new SaTokenException('ID Token 必须通过已验证的 OAuth 授权流程签发');
     }
 
-    protected function issueIdToken(string $clientId, mixed $loginId, string $scope = '', string $nonce = '', string $accessToken = ''): SaOAuth2IdToken
+    protected function issueIdToken(string $clientId, mixed $loginId, string $scope = '', string $nonce = '', #[SensitiveParameter] string $accessToken = ''): SaOAuth2IdToken
     {
         $this->validateIdTokenIssuer();
         if (!$this->config->isOpenIdMode()) {
@@ -1905,7 +1904,7 @@ class SaOAuth2Handle
     /**
      * @param array<string, mixed> $payload
      */
-    protected function signJwt(array $payload): string
+    protected function signJwt(#[SensitiveParameter] array $payload): string
     {
         $header = [
             'typ' => 'JWT',
@@ -1934,7 +1933,7 @@ class SaOAuth2Handle
         return $signingInput . '.' . $this->base64UrlEncode($signatureBin);
     }
 
-    protected function base64UrlEncode(string $data): string
+    protected function base64UrlEncode(#[SensitiveParameter] string $data): string
     {
         return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
     }
@@ -1952,22 +1951,22 @@ class SaOAuth2Handle
         return new SaTokenEncryptor($config->isTokenEncrypt(), $key, $config->getCryptoType());
     }
 
-    protected function encryptValue(string $value): string
+    protected function encryptValue(#[SensitiveParameter] string $value): string
     {
         return $this->getEncryptor()->encrypt($value);
     }
 
-    protected function encryptValueForContext(string $value, string $context): string
+    protected function encryptValueForContext(#[SensitiveParameter] string $value, string $context): string
     {
         return $this->getEncryptor()->encryptForContext($value, $context);
     }
 
-    protected function decryptValueForContext(string $value, string $context): ?string
+    protected function decryptValueForContext(#[SensitiveParameter] string $value, string $context): ?string
     {
         return $this->getEncryptor()->decryptCheckedForContext($value, $context);
     }
 
-    protected function getAccessTokenFamilyId(string $accessToken): ?string
+    protected function getAccessTokenFamilyId(#[SensitiveParameter] string $accessToken): ?string
     {
         $key = $this->buildAccessTokenFamilyKey($accessToken);
         $value = $this->getDao()->get($key);
@@ -1977,7 +1976,7 @@ class SaOAuth2Handle
         return $this->decryptValueForContext($value, $key);
     }
 
-    protected function getConsumedRefreshFamily(string $refreshToken): ?string
+    protected function getConsumedRefreshFamily(#[SensitiveParameter] string $refreshToken): ?string
     {
         $key = 'oauth2:rt:consumed:' . hash('sha256', $refreshToken);
         $value = $this->getDao()->get($key);
@@ -1987,7 +1986,7 @@ class SaOAuth2Handle
         return $this->decryptValueForContext($value, $key);
     }
 
-    protected function decryptValue(string $value): string
+    protected function decryptValue(#[SensitiveParameter] string $value): string
     {
         $decrypted = $this->getEncryptor()->decryptChecked($value);
         if ($decrypted === null) {
@@ -2004,7 +2003,7 @@ class SaOAuth2Handle
     /**
      * 构建授权码存储键
      */
-    protected function buildCodeKey(string $code): string
+    protected function buildCodeKey(#[SensitiveParameter] string $code): string
     {
         return 'oauth2:code:' . $code;
     }
@@ -2012,12 +2011,12 @@ class SaOAuth2Handle
     /**
      * 构建访问令牌存储键
      */
-    protected function buildAccessTokenKey(string $token): string
+    protected function buildAccessTokenKey(#[SensitiveParameter] string $token): string
     {
         return 'oauth2:at:' . $token;
     }
 
-    protected function buildAccessTokenFamilyKey(string $token): string
+    protected function buildAccessTokenFamilyKey(#[SensitiveParameter] string $token): string
     {
         return 'oauth2:at:family:' . hash('sha256', $token);
     }
@@ -2025,7 +2024,7 @@ class SaOAuth2Handle
     /**
      * 构建刷新令牌存储键
      */
-    protected function buildRefreshTokenKey(string $token): string
+    protected function buildRefreshTokenKey(#[SensitiveParameter] string $token): string
     {
         return 'oauth2:rt:' . $token;
     }

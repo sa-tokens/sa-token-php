@@ -6,6 +6,7 @@ namespace SaToken\Sso\Mode;
 
 use SaToken\Sso\SaSsoConfig;
 use SaToken\Sso\SaSsoHandle;
+use SensitiveParameter;
 
 /**
  * SSO 模式二：跨域认证中心统一登录
@@ -22,7 +23,7 @@ class SsoModeCrossDomain
 {
     protected SaSsoHandle $handle;
 
-    public function __construct(SaSsoConfig $config)
+    public function __construct(#[SensitiveParameter] SaSsoConfig $config)
     {
         $this->handle = new SaSsoHandle($config);
     }
@@ -45,7 +46,7 @@ class SsoModeCrossDomain
      * @param  string|null $state  防 CSRF state 参数（checkState 开启时必填）
      * @return mixed       登录 ID
      */
-    public function doLoginCallback(string $ticket, ?string $state = null): mixed
+    public function doLoginCallback(#[SensitiveParameter] string $ticket, #[SensitiveParameter] ?string $state = null): mixed
     {
         return $this->handle->doLoginCallback($ticket, null, $state);
     }
@@ -53,7 +54,7 @@ class SsoModeCrossDomain
     /**
      * @return array{loginId: mixed, redirect: ?string}
      */
-    public function doLoginCallbackWithRedirect(string $ticket, ?string $state = null): array
+    public function doLoginCallbackWithRedirect(#[SensitiveParameter] string $ticket, #[SensitiveParameter] ?string $state = null): array
     {
         $loginId = $this->handle->doLoginCallback($ticket, null, $state);
         $redirect = $this->handle->restorePreLoginUrl();
@@ -82,7 +83,7 @@ class SsoModeCrossDomain
      * @param  array<string, mixed>|null $params  回调请求参数（配置了 clientSecret 时必须携带签名）
      * @return void
      */
-    public function doSloCallback(mixed $loginId, ?array $params = null): void
+    public function doSloCallback(mixed $loginId, #[SensitiveParameter] ?array $params = null): void
     {
         $this->handle->doSloCallback($loginId, $params);
     }

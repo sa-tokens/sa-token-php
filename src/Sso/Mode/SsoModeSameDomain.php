@@ -9,6 +9,7 @@ use SaToken\SaToken;
 use SaToken\Sso\SaSsoConfig;
 use SaToken\Sso\SaSsoHandle;
 use SaToken\Util\SaTokenContext;
+use SensitiveParameter;
 
 /**
  * SSO 模式一：同域 Cookie 共享
@@ -24,7 +25,7 @@ class SsoModeSameDomain
 {
     protected SaSsoHandle $handle;
 
-    public function __construct(SaSsoConfig $config)
+    public function __construct(#[SensitiveParameter] SaSsoConfig $config)
     {
         $this->handle = new SaSsoHandle($config);
     }
@@ -72,7 +73,7 @@ class SsoModeSameDomain
     /**
      * 计算与共享 Token 绑定的 CSRF 值（前端需回传该值作为 X-CSRF-Token）
      */
-    public static function buildCsrfValue(string $tokenValue): string
+    public static function buildCsrfValue(#[SensitiveParameter] string $tokenValue): string
     {
         $config = SaToken::getConfig();
         foreach ([

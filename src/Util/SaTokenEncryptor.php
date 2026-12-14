@@ -9,6 +9,7 @@ use CryptoSm\SM3\Sm3;
 use CryptoSm\SM4\Sm4;
 use CryptoSm\SM4\Sm4Options;
 use SaToken\Exception\SaTokenException;
+use SensitiveParameter;
 
 class SaTokenEncryptor
 {
@@ -23,7 +24,7 @@ class SaTokenEncryptor
 
     protected bool $keyMaterialStrong = false;
 
-    public function __construct(bool $enabled, string $key, string $cryptoType = 'intl')
+    public function __construct(bool $enabled, #[SensitiveParameter] string $key, string $cryptoType = 'intl')
     {
         $cryptoType = SaTokenCryptoType::validate($cryptoType);
         $this->enabled = $enabled;
@@ -61,7 +62,7 @@ class SaTokenEncryptor
         return $this->useSm;
     }
 
-    public function encrypt(string $plaintext): string
+    public function encrypt(#[SensitiveParameter] string $plaintext): string
     {
         if (!$this->enabled) {
             return $plaintext;
@@ -96,7 +97,7 @@ class SaTokenEncryptor
         return $this->useSm ? $this->sm4Decrypt($data, true) : $this->aesDecrypt($data);
     }
 
-    protected function aesEncrypt(string $plaintext): string
+    protected function aesEncrypt(#[SensitiveParameter] string $plaintext): string
     {
         $iv = random_bytes(16);
         $ciphertext = openssl_encrypt($plaintext, 'AES-256-CBC', $this->key, OPENSSL_RAW_DATA, $iv);
@@ -138,7 +139,7 @@ class SaTokenEncryptor
         return $plaintext;
     }
 
-    protected function sm4Encrypt(string $plaintext): string
+    protected function sm4Encrypt(#[SensitiveParameter] string $plaintext): string
     {
         try {
             $options = new Sm4Options();
@@ -235,7 +236,7 @@ class SaTokenEncryptor
     }
 
     /** Encrypt a value whose integrity must be bound to its storage key. */
-    public function encryptForContext(string $plaintext, string $context): string
+    public function encryptForContext(#[SensitiveParameter] string $plaintext, string $context): string
     {
         if (!$this->enabled) {
             return $plaintext;
@@ -317,7 +318,7 @@ class SaTokenEncryptor
         return defined('PHPUNIT_COMPOSER_INSTALL');
     }
 
-    protected function deriveAesKey(string $key): string
+    protected function deriveAesKey(#[SensitiveParameter] string $key): string
     {
         if ($key === '') {
             if ($this->isUnitTestRuntime()) {
@@ -331,7 +332,7 @@ class SaTokenEncryptor
         return hash_hkdf('sha256', $key, 32, 'sa-token-encrypt', '');
     }
 
-    protected function deriveSm4Key(string $key): string
+    protected function deriveSm4Key(#[SensitiveParameter] string $key): string
     {
         if ($key === '') {
             if ($this->isUnitTestRuntime()) {

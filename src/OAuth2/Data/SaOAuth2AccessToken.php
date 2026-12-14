@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace SaToken\OAuth2\Data;
 
+use SensitiveParameter;
+
 /**
  * OAuth2 访问令牌数据类
  */
@@ -23,7 +25,7 @@ class SaOAuth2AccessToken
     /**
      * @param array<string, mixed> $data
      */
-    public function __construct(array $data = [])
+    public function __construct(#[SensitiveParameter] array $data = [])
     {
         foreach ($data as $key => $value) {
             $method = 'set' . ucfirst($key);
@@ -92,7 +94,7 @@ class SaOAuth2AccessToken
         return $this->accessToken;
     }
 
-    public function setAccessToken(string $accessToken): static
+    public function setAccessToken(#[SensitiveParameter] string $accessToken): static
     {
         $this->accessToken = $accessToken;
         return $this;
@@ -125,7 +127,7 @@ class SaOAuth2AccessToken
         return $this->refreshToken;
     }
 
-    public function setRefreshToken(?string $refreshToken): static
+    public function setRefreshToken(#[SensitiveParameter] ?string $refreshToken): static
     {
         $this->refreshToken = $refreshToken;
         return $this;
@@ -180,7 +182,7 @@ class SaOAuth2AccessToken
         return $this->idToken;
     }
 
-    public function setIdToken(string $idToken): static
+    public function setIdToken(#[SensitiveParameter] string $idToken): static
     {
         $this->idToken = $idToken;
         return $this;

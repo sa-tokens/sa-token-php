@@ -7,6 +7,7 @@ namespace SaToken\Rpc;
 use SaToken\Exception\SaTokenException;
 use SaToken\SaToken;
 use SaToken\Util\SaTokenContext;
+use SensitiveParameter;
 
 class SaRpcInterceptor
 {
@@ -86,7 +87,7 @@ class SaRpcInterceptor
      * @param  array<string, string> $headers
      * @return array<string, string>
      */
-    public function handleOutgoing(array $headers = []): array
+    public function handleOutgoing(#[SensitiveParameter] array $headers = []): array
     {
         return SaRpcContext::attachToHeaders($headers);
     }

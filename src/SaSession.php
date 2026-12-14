@@ -116,7 +116,10 @@ class SaSession
         $session = self::createReservedSession($sessionId, null);
         if (!$session->persisted && $isCreate) {
             $timeout = $tokenManager->getTokenTimeout($tokenValue);
-            $session = self::createReservedSession($sessionId, $timeout > 0 ? $timeout : null);
+            if ($timeout !== -1 && $timeout <= 0) {
+                return null;
+            }
+            $session->timeout = $timeout === -1 ? null : $timeout;
         }
 
         return $session->persisted || $isCreate ? $session : null;
@@ -435,7 +438,20 @@ class SaSession
             return;
         }
 
-        if (!SaToken::getDao()->setIfNotExists($this->id, $encrypted, $this->timeout)) {
+        $dao = SaToken::getDao();
+        $timeout = $this->timeout;
+        if (str_starts_with($this->id, TokenManager::TOKEN_SESSION_PREFIX)) {
+            // Token sessions are lazy: use the parent lifetime at first write.
+            $tokenValue = substr($this->id, strlen(TokenManager::TOKEN_SESSION_PREFIX));
+            $remaining = $dao->getTimeout(TokenManager::TOKEN_PREFIX . $tokenValue);
+            if ($remaining !== -1 && $remaining <= 0) {
+                throw new \SaToken\Exception\SaTokenException('Token 已失效，无法创建会话');
+            }
+            if ($remaining > 0) {
+                $timeout = min($timeout ?? $remaining, $remaining);
+            }
+        }
+        if (!$dao->setIfNotExists($this->id, $encrypted, $timeout)) {
             throw new \SaToken\Exception\SaTokenException('会话已并发创建，请重新加载后重试');
         }
         $this->persisted = true;

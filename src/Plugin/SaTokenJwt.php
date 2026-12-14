@@ -9,6 +9,7 @@ use SaToken\Exception\SaTokenException;
 use SaToken\TokenManager;
 use SaToken\Util\SaTokenCryptoType;
 use SaToken\Util\SaTokenTimeout;
+use SensitiveParameter;
 
 class SaTokenJwt
 {
@@ -22,7 +23,7 @@ class SaTokenJwt
     /**
      * @param array<string, mixed> $config
      */
-    public function __construct(array $config = [])
+    public function __construct(#[SensitiveParameter] array $config = [])
     {
         $secretKey = $config['jwtSecretKey'] ?? '';
         $this->secretKey = is_string($secretKey) ? $secretKey : '';
@@ -144,7 +145,7 @@ class SaTokenJwt
      * @param  bool                 $allowExpired Allow expiry checks to be deferred while retaining signature and claim validation.
      * @return array<string, mixed>
      */
-    public function parseToken(string $token, bool $allowExpired = false): array
+    public function parseToken(#[SensitiveParameter] string $token, bool $allowExpired = false): array
     {
         if ($token === '' || strlen($token) > self::MAX_TOKEN_BYTES) {
             throw new SaTokenException('JWT Token 长度无效');
@@ -221,7 +222,7 @@ class SaTokenJwt
         return $payload;
     }
 
-    public function getLoginId(string $token): ?string
+    public function getLoginId(#[SensitiveParameter] string $token): ?string
     {
         try {
             $payload = $this->parseToken($token);
@@ -232,7 +233,7 @@ class SaTokenJwt
         }
     }
 
-    public function getLoginType(string $token): string
+    public function getLoginType(#[SensitiveParameter] string $token): string
     {
         try {
             $payload = $this->parseToken($token);
@@ -246,7 +247,7 @@ class SaTokenJwt
     /**
      * @return array<string, mixed>
      */
-    public function getExtraClaims(string $token): array
+    public function getExtraClaims(#[SensitiveParameter] string $token): array
     {
         $payload = $this->parseToken($token);
         $standardKeys = ['iat', 'jti', 'sub', 'type', 'exp', 'satoken_gen'];
@@ -275,7 +276,7 @@ class SaTokenJwt
     /**
      * @return array<string, mixed>|null
      */
-    public function validateStatelessToken(string $token): ?array
+    public function validateStatelessToken(#[SensitiveParameter] string $token): ?array
     {
         try {
             $payload = $this->parseToken($token);

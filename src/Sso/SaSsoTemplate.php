@@ -8,6 +8,7 @@ use CryptoSm\SM3\HmacSm3;
 use SaToken\Exception\SaTokenException;
 use SaToken\SaToken;
 use SaToken\Util\SaTokenCryptoType;
+use SensitiveParameter;
 
 class SaSsoTemplate
 {
@@ -29,10 +30,10 @@ class SaSsoTemplate
     /**
      * @param array<string, string> $params
      */
-    public function get(string $url, array $params = []): string
+    public function get(#[SensitiveParameter] string $url, #[SensitiveParameter] array $params = []): string
     {
         if (!empty($params)) {
-            $url .= (str_contains($url, '?') ? '&' : '?') . http_build_query($params);
+            $url .= (str_contains($url, '?') ? '&' : '?') . http_build_query($params, '', '&');
         }
 
         $response = $this->doRequest('GET', $url);
@@ -47,7 +48,7 @@ class SaSsoTemplate
     /**
      * @param array<string, string> $data
      */
-    public function post(string $url, array $data = []): string
+    public function post(#[SensitiveParameter] string $url, #[SensitiveParameter] array $data = []): string
     {
         $response = $this->doRequest('POST', $url, $data);
         if ($response === false) {
@@ -61,13 +62,14 @@ class SaSsoTemplate
      * @param  array<string, string> $params
      * @return array<string, string>
      */
-    public function signParams(array $params, string $clientSecret): array
+    public function signParams(#[SensitiveParameter] array $params, #[SensitiveParameter] string $clientSecret): array
     {
         if (strlen($clientSecret) < 32) {
             throw new SaTokenException('SSO 客户端密钥长度不足，至少需要 32 字节');
         }
         unset($params['sign']);
-        if (count($params) > self::MAX_SIGNED_PARAMS) {
+        // The verifier counts the signature itself in the field budget.
+        if (count($params) >= self::MAX_SIGNED_PARAMS) {
             throw new SaTokenException('SSO 签名参数数量超过限制');
         }
         $totalBytes = 0;
@@ -81,7 +83,7 @@ class SaSsoTemplate
             }
         }
         ksort($params);
-        $signStr = http_build_query($params) . '&key=' . $clientSecret;
+        $signStr = http_build_query($params, '', '&') . '&key=' . $clientSecret;
 
         if ($this->cryptoType === 'sm') {
             $params['sign'] = HmacSm3::hmac($clientSecret, $signStr);
@@ -100,7 +102,7 @@ class SaSsoTemplate
      *
      * @param array<string, mixed> $params
      */
-    public function verifySign(array $params, string $clientSecret, ?int $maxAge = null): bool
+    public function verifySign(#[SensitiveParameter] array $params, #[SensitiveParameter] string $clientSecret, ?int $maxAge = null): bool
     {
         if (strlen($clientSecret) < 32 || count($params) > self::MAX_SIGNED_PARAMS) {
             return false;
@@ -131,7 +133,7 @@ class SaSsoTemplate
             $normalized[$key] = $value;
         }
         ksort($normalized);
-        $signStr = http_build_query($normalized) . '&key=' . $clientSecret;
+        $signStr = http_build_query($normalized, '', '&') . '&key=' . $clientSecret;
 
         if ($this->cryptoType === 'sm') {
             $expected = HmacSm3::hmac($clientSecret, $signStr);
@@ -145,7 +147,7 @@ class SaSsoTemplate
     /**
      * @param array<string, string> $data
      */
-    protected function doRequest(string $method, string $url, array $data = []): string|false
+    protected function doRequest(string $method, #[SensitiveParameter] string $url, #[SensitiveParameter] array $data = []): string|false
     {
         $this->lastError = null;
         $urlParts = parse_url($url);
@@ -171,7 +173,7 @@ class SaSsoTemplate
      * Keep only the URL origin in exceptions. Paths, queries, and userinfo can
      * all carry credentials or signed material in deployment-specific URLs.
      */
-    protected function sanitizeUrlForError(string $url): string
+    protected function sanitizeUrlForError(#[SensitiveParameter] string $url): string
     {
         $parts = parse_url($url);
         if (!is_array($parts)) {
@@ -190,7 +192,7 @@ class SaSsoTemplate
     /**
      * @param array<string, string> $data
      */
-    protected function curlRequest(string $method, string $url, array $data = []): string|false
+    protected function curlRequest(string $method, #[SensitiveParameter] string $url, #[SensitiveParameter] array $data = []): string|false
     {
         $ch = curl_init();
         if ($ch === false) {
@@ -221,7 +223,7 @@ class SaSsoTemplate
 
         if ($method === 'POST') {
             curl_setopt($ch, CURLOPT_POST, true);
-            $postFields = http_build_query($data);
+            $postFields = http_build_query($data, '', '&');
             if ($postFields !== '') {
                 curl_setopt($ch, CURLOPT_POSTFIELDS, $postFields);
             }
@@ -239,7 +241,7 @@ class SaSsoTemplate
             return false;
         }
 
-        if ($httpCode >= 400) {
+        if ($httpCode < 200 || $httpCode >= 300) {
             $this->lastError = "HTTP {$httpCode}";
             return false;
         }
@@ -250,7 +252,7 @@ class SaSsoTemplate
     /**
      * @param array<string, string> $data
      */
-    protected function fileGetContentsRequest(string $method, string $url, array $data = []): string|false
+    protected function fileGetContentsRequest(string $method, #[SensitiveParameter] string $url, #[SensitiveParameter] array $data = []): string|false
     {
         $context = [
             'http' => [
@@ -269,21 +271,42 @@ class SaSsoTemplate
         ];
 
         if ($method === 'POST' && !empty($data)) {
-            $context['http']['content'] = http_build_query($data);
+            $context['http']['content'] = http_build_query($data, '', '&');
         }
 
-        // Read one byte beyond the accepted maximum so oversized responses can
-        // be rejected without loading their full body into memory.
-        $result = @file_get_contents($url, false, stream_context_create($context), 0, self::MAX_RESPONSE_BYTES + 1);
-        if ($result === false) {
-            // PHP's warning may embed the full URL, including query credentials
-            // or tickets. Keep transport details out of exceptions and logs.
+        // Use the response attached to this stream rather than process-global headers.
+        $stream = @fopen($url, 'rb', false, stream_context_create($context));
+        if ($stream === false) {
             $this->lastError = 'SSO stream request failed';
-        } elseif (strlen($result) > self::MAX_RESPONSE_BYTES) {
+            return false;
+        }
+        try {
+            $headers = stream_get_meta_data($stream)['wrapper_data'] ?? null;
+            // Interim 1xx responses can precede the final status.
+            $httpCode = 0;
+            foreach (is_array($headers) ? $headers : [] as $header) {
+                if (is_string($header) && preg_match('~\AHTTP/\S+ ([0-9]{3})(?: |\z)~i', $header, $matches) === 1) {
+                    $httpCode = (int) $matches[1];
+                }
+            }
+            if ($httpCode < 200 || $httpCode >= 300) {
+                $this->lastError = 'SSO stream request failed';
+                return false;
+            }
+            // Read at most one byte beyond the limit to detect oversized responses.
+            $result = @stream_get_contents($stream, self::MAX_RESPONSE_BYTES + 1);
+            if ($result === false || !empty(stream_get_meta_data($stream)['timed_out'])) {
+                $this->lastError = 'SSO stream request failed';
+                return false;
+            }
+        } finally {
+            fclose($stream);
+        }
+        if (strlen($result) > self::MAX_RESPONSE_BYTES) {
             $this->lastError = 'SSO response exceeds the 1 MiB limit';
             return false;
         }
-        return $result !== false ? $result : false;
+        return $result;
     }
 
     protected function appendResponseChunk(string &$response, string $chunk): bool
