@@ -31,31 +31,109 @@ class SaTokenDaoPsr16Test extends TestCase
         $this->assertEquals('value1', $this->dao->get('key1'));
     }
 
-    public function testWriteDoesNotReportFailureWhileReadableCredentialRemainsAfterTtlSidecarFailure(): void
+    public function testNewWritesUseOnlyTheOriginalPrimaryKey(): void
+    {
+        $cache = new class () extends StrictArrayPsr16Cache {
+            /** @var list<string> */
+            public array $writes = [];
+
+            public function set(string $key, mixed $value, \DateInterval|int|null $ttl = null): bool
+            {
+                $this->writes[] = $key;
+                return parent::set($key, $value, $ttl);
+            }
+        };
+        $dao = new SaTokenDaoPsr16($cache);
+        $key = 'satoken:login:token:example';
+        $primary = 'sat_' . substr(hash('sha256', $key), 0, 60);
+
+        $dao->set($key, 'first', 60);
+        self::assertSame([$primary], $cache->writes);
+        self::assertTrue($dao->compareAndSet($key, 'first', 'second', 60));
+        self::assertTrue($dao->compareAndUpdate($key, 'second', 'third'));
+        self::assertTrue($dao->compareAndExpire($key, 'third', 120));
+        $dao->expire($key, -1);
+        self::assertSame(-1, $dao->getTimeout($key));
+        self::assertSame('third', $dao->getAndDelete($key));
+        self::assertTrue($dao->setIfNotExists($key, '1'));
+        self::assertSame(2, $dao->increment($key));
+        self::assertSame([$primary], array_unique($cache->writes));
+    }
+
+    public function testConfirmsMainRecordWhenBackendReportsFailureAfterWriting(): void
     {
         $cache = new class () extends ArrayPsr16Cache {
             public function set(string $key, mixed $value, \DateInterval|int|null $ttl = null): bool
             {
-                if (str_starts_with($key, 'sat_ttl_')) {
-                    return false;
-                }
-                return parent::set($key, $value, $ttl);
-            }
-
-            public function delete(string $key): bool
-            {
-                if (str_starts_with($key, 'sat_')) {
-                    return false;
-                }
-                return parent::delete($key);
+                parent::set($key, $value, $ttl);
+                return false;
             }
         };
         $dao = new SaTokenDaoPsr16($cache);
+        $dao->set('record', 'value', 60);
 
-        $dao->set('partial-write-token', 'usable-secret', 60);
+        self::assertSame('value', $dao->get('record'));
+        self::assertGreaterThan(0, $dao->getTimeout('record'));
+    }
 
-        self::assertSame('usable-secret', $dao->get('partial-write-token'));
-        self::assertGreaterThan(0, $dao->getTimeout('partial-write-token'));
+    public function testGroupedKeysUseFixedLabelsAndHashTheEntireLogicalKey(): void
+    {
+        $cache = new StrictArrayPsr16Cache();
+        $dao = new SaTokenDaoPsr16($cache, groupedKeys: true);
+        $groups = [
+            'satoken:login:token:' => 'login.token',
+            'satoken:login:v2:loginId:' => 'login.account',
+            'satoken:login:lastActive:' => 'login.activity',
+            'satoken:refresh:' => 'refresh.token',
+            'satoken:refresh:used:' => 'refresh.used',
+            'satoken:refreshMap:' => 'refresh.index',
+            'satoken:refreshAccount:' => 'refresh.index',
+            'satoken:session:' => 'session.account',
+            'satoken:session:lock:' => 'lock',
+            'satoken:tokenSession:' => 'session.token',
+            'satoken:security:brute:' => 'security.brute',
+            'satoken:blacklist:' => 'security.blacklist',
+            'satoken:fingerprint:' => 'security.fingerprint',
+            'satoken:audit:' => 'audit',
+            'oauth2:rt:' => 'oauth2',
+            'tenant:custom:' => 'other',
+        ];
+        foreach ($groups as $logical => $group) {
+            $key = $logical . '示例:/{}@' . str_repeat('x', 100);
+            $dao->set($key, $logical, 60);
+            $prefix = 'sa_token.' . $group . '.';
+            self::assertTrue($cache->has($prefix . substr(hash('sha256', $key), 0, 64 - strlen($prefix))));
+            self::assertFalse($cache->has('sat_ttl_' . substr(hash('sha256', $key), 0, 56)));
+            self::assertSame($logical, $dao->get($key));
+        }
+    }
+
+    public function testGroupedOperationsNeverFallbackToLegacyValuesOrTtl(): void
+    {
+        $key = 'satoken:session:example';
+        $hash = hash('sha256', $key);
+        $primary = 'sat_' . substr($hash, 0, 60);
+        $ttl = 'sat_ttl_' . substr($hash, 0, 56);
+        $this->cache->set($primary, 'legacy');
+        $this->cache->set($ttl, 'permanent');
+
+        $grouped = new SaTokenDaoPsr16($this->cache, groupedKeys: true);
+        self::assertNull($grouped->get($key));
+        self::assertTrue($grouped->setIfNotExists($key, 'new', 60));
+        self::assertTrue($grouped->compareAndUpdate($key, 'new', 'updated'));
+        self::assertGreaterThan(0, $grouped->getTimeout($key));
+        self::assertSame('updated', $grouped->getAndDelete($key));
+        self::assertNull($grouped->get($key));
+        self::assertSame('legacy', $this->dao->get($key));
+
+        // A grouped record never borrows metadata from the old namespace.
+        $prefix = 'sa_token.session.account.';
+        $this->cache->set($prefix . substr($hash, 0, 64 - strlen($prefix)), 'raw');
+        self::assertNull($grouped->get($key));
+        self::assertFalse($grouped->exists($key));
+        self::assertSame(-2, $grouped->getTimeout($key));
+        self::assertTrue($grouped->deleteIfExpired($key));
+        self::assertSame('permanent', $this->cache->get($ttl));
     }
 
     public function testGetNonExistentKey(): void
@@ -184,6 +262,7 @@ class SaTokenDaoPsr16Test extends TestCase
         $this->dao->set($key, 'before', 120);
         $ttl = $this->dao->getTimeout($key);
         $ttlKey = 'sat_ttl_' . substr(hash('sha256', $key), 0, 56);
+        $this->cache->set($ttlKey, (string) (time() + 120));
         $this->cache->delete($ttlKey);
 
         self::assertTrue($this->dao->compareAndUpdate($key, 'before', 'after'));
@@ -198,6 +277,7 @@ class SaTokenDaoPsr16Test extends TestCase
         $this->dao->set($key, 'before', 120);
         $ttl = $this->dao->getTimeout($key);
         $ttlKey = 'sat_ttl_' . substr(hash('sha256', $key), 0, 56);
+        $this->cache->set($ttlKey, (string) (time() + 120));
         $this->cache->delete($ttlKey);
 
         $this->dao->update($key, 'after');
@@ -240,25 +320,59 @@ class SaTokenDaoPsr16Test extends TestCase
         $this->assertEquals('updated', $this->dao->get('key1'));
     }
 
-    public function testUpdatePreservesExactSharedExpiry(): void
+    public function testUpdatePreservesExactEmbeddedExpiry(): void
     {
         $key = 'session';
-        $ttlKey = 'sat_ttl_' . substr(hash('sha256', $key), 0, 56);
-        $this->dao->set($key, 'before', 10);
-        $expiresAt = $this->cache->get($ttlKey);
+        $primary = 'sat_' . substr(hash('sha256', $key), 0, 60);
+        $expiresAt = time() + 60;
+        $prefix = "\0sa-token-psr16:v1\n";
+        $this->cache->set($primary, $prefix . '{"value":"MQ==","expiresAt":' . $expiresAt . '}');
 
-        $dao = new class ($this->cache) extends SaTokenDaoPsr16 {
-            public function getTimeout(string $key): int
-            {
-                $timeout = parent::getTimeout($key);
-                sleep(1);
-                return $timeout;
+        $this->dao->update($key, '2');
+
+        self::assertSame($prefix . '{"value":"Mg==","expiresAt":' . $expiresAt . '}', $this->cache->get($primary));
+        self::assertSame('2', $this->dao->get($key));
+    }
+
+    public function testLegacySidecarIsNeededOnlyUntilTheFirstSuccessfulUpdate(): void
+    {
+        foreach (['permanent', (string) (time() + 120)] as $expiry) {
+            $key = 'legacy-' . $expiry;
+            $hash = hash('sha256', $key);
+            $ttl = 'sat_ttl_' . substr($hash, 0, 56);
+            $this->cache->set('sat_' . substr($hash, 0, 60), 'original');
+            $this->cache->set($ttl, $expiry);
+
+            self::assertTrue($this->dao->compareAndUpdate($key, 'original', 'updated'));
+            $this->cache->delete($ttl);
+            self::assertSame('updated', $this->dao->get($key));
+            if ($expiry === 'permanent') {
+                self::assertSame(-1, $this->dao->getTimeout($key));
+            } else {
+                self::assertGreaterThan(0, $this->dao->getTimeout($key));
+                self::assertLessThanOrEqual(120, $this->dao->getTimeout($key));
             }
-        };
-        $dao->update($key, 'after');
+        }
+    }
 
-        self::assertSame($expiresAt, $this->cache->get($ttlKey));
-        self::assertSame('after', $dao->get($key));
+    public function testExpiredRecordsCannotBeRenewedByUpdateOrExpire(): void
+    {
+        $key = 'expired';
+        $hash = hash('sha256', $key);
+        $primary = 'sat_' . substr($hash, 0, 60);
+        $ttl = 'sat_ttl_' . substr($hash, 0, 56);
+        $expired = "\0sa-token-psr16:v1\n" . '{"value":"MQ==","expiresAt":1}';
+        foreach ([['1', '1'], ['1', 'invalid'], [$expired, 'permanent']] as [$raw, $metadata]) {
+            $this->cache->set($primary, $raw);
+            $this->cache->set($ttl, $metadata);
+            self::assertNull($this->dao->get($key));
+            self::assertFalse($this->dao->compareAndUpdate($key, '1', '2'));
+            $this->dao->expire($key, 120);
+            $this->dao->update($key, '3');
+            self::assertSame(-2, $this->dao->getTimeout($key));
+            self::assertFalse($this->cache->has($primary));
+            self::assertFalse($this->cache->has($ttl));
+        }
     }
 
     public function testCorruptExpiryMetadataDoesNotOverrideEmbeddedExpiry(): void
@@ -275,8 +389,6 @@ class SaTokenDaoPsr16Test extends TestCase
 
     public function testUpdateNonExistentKey(): void
     {
-        // PSR-16 的 update 实现通过 getTimeout 判断 key 是否存在
-        // getTimeout 对不存在的 key 返回 -2，所以 update 会跳过
         $this->dao->update('key1', 'value');
         $this->assertNull($this->dao->get('key1'));
     }
@@ -300,7 +412,6 @@ class SaTokenDaoPsr16Test extends TestCase
     public function testGetTimeoutExistingKey(): void
     {
         $this->dao->set('key1', 'value1');
-        // 无 TTL 的键使用共享 metadata 表示为永久键
         $this->assertEquals(-1, $this->dao->getTimeout('key1'));
     }
 

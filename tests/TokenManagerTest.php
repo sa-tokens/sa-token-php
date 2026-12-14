@@ -824,6 +824,64 @@ class TokenManagerTest extends TestCase
         );
     }
 
+    public function testIssuanceCompactsOnlyFullyExpiredAccountIndexEntries(): void
+    {
+        $dao = new class () extends SaTokenDaoMemory {
+            public function elapse(int $seconds): void
+            {
+                foreach ($this->dataMap as &$entry) {
+                    if ($entry['expire_at'] !== null) {
+                        $entry['expire_at'] -= $seconds;
+                    }
+                }
+            }
+        };
+        SaToken::setDao($dao);
+        $manager = $this->manager;
+        $manager->saveToken('permanent', 'account', 'login', '', -1);
+        $manager->saveToken('expired', 'account', 'login', '', 60);
+        $manager->saveRefreshToken('expired-refresh', 'expired', 'account', 'login', 90);
+        $manager->saveToken('short', 'account', 'login', '', 60);
+        $manager->saveRefreshToken('long-refresh', 'short', 'account', 'login', 600);
+        $manager->saveToken('long', 'account', 'login', '', 600);
+        $manager->saveRefreshToken('short-refresh', 'long', 'account', 'login', 60);
+        $dao->elapse(120);
+
+        $manager->saveToken('new', 'account', 'login', '', 600);
+        $manager->saveRefreshToken('new-refresh', 'new', 'account', 'login', 300);
+
+        $tokens = $manager->getTokenListByLoginId('account', 'login');
+        self::assertSame(['permanent', 'short', 'long', 'new'], array_column($tokens, 'tokenValue'));
+        self::assertSame(-1, $dao->getTimeout(TokenManager::buildLoginIdKey('login', 'account')));
+        $index = $dao->get('satoken:refreshAccount:login:account');
+        self::assertIsString($index);
+        self::assertSame(['long-refresh', 'new-refresh'], json_decode($index, true, flags: JSON_THROW_ON_ERROR));
+        self::assertGreaterThan(300, $dao->getTimeout('satoken:refreshAccount:login:account'));
+        self::assertTrue($manager->isRefreshTokenValid('long-refresh'));
+        $manager->deleteAllTokenByLoginId('account', 'login');
+        self::assertFalse($manager->isRefreshTokenValid('long-refresh'));
+        self::assertFalse($manager->isRefreshTokenValid('new-refresh'));
+    }
+
+    public function testRefreshIndexRetainsPendingIssuanceWhileItsCredentialLockIsHeld(): void
+    {
+        $manager = new class () extends TokenManager {
+            public function reserve(string $token): void
+            {
+                $this->addRefreshTokenToAccountIndex('account', 'login', $token, 600);
+            }
+        };
+        $lock = 'refresh-credential:' . hash('sha256', 'pending');
+        self::assertTrue($manager->acquireLock($lock, 30));
+        $manager->reserve('pending');
+        $manager->saveToken('access', 'account', 'login', '', 600);
+        $manager->saveRefreshToken('refresh', 'access', 'account', 'login', 300);
+        $index = $this->dao->get('satoken:refreshAccount:login:account');
+        self::assertIsString($index);
+        self::assertSame(['pending', 'refresh'], json_decode($index, true, flags: JSON_THROW_ON_ERROR));
+        $manager->releaseLock($lock);
+    }
+
     public function testRefreshTokenExtendsLegacyAccountIndexDuringUpgrade(): void
     {
         $loginId = 'legacy:refresh-user';

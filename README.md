@@ -950,6 +950,8 @@ SaToken::setDao(new SaTokenDaoPsr16($psr16Cache));
 
 PSR-16 不提供原子 `getAndDelete`、`setIfNotExists` 或 `increment`。该适配器用主机本地文件锁串行化这些 DAO 操作；默认锁目录按当前有效 Unix UID 隔离，且目录和锁文件权限分别收紧为 `0700`、`0600`，因此只覆盖使用相同 UID 和同一锁目录的 PHP 进程。不同系统用户无法通过共享锁目录获得协调；跨 UID 或跨主机共享 PSR-16 缓存时，请使用 Redis DAO 或实现分布式原子操作的自定义 DAO。文件锁目录默认位于系统临时目录，也可通过构造函数第二个参数指定。
 
+PSR-16 的新写入只存主记录，过期时间随记录保存；默认沿用既有物理键名，并继续读取旧记录的 TTL 附属键。新环境可通过 `new SaTokenDaoPsr16($psr16Cache, groupedKeys: true)` 将所有键归入 `sa_token.*`，再按登录、会话、刷新等用途分组。分组格式不读取旧布局，请仅在全新或已隔离的缓存中统一启用，不能用于直接迁移现有认证状态。参见[存储适配器配置](docs/FRAMEWORK_INTEGRATION.md#psr-16-缓存适配器)。
+
 ### 配置驱动自动装配
 
 在 `config/sa_token.php` 中声明 `storage` 段，`SaToken::init()` 会自动构造存储层（无需再调用 `setDao`；显式 `setDao` 的优先级更高）：
